@@ -1,6 +1,17 @@
 [project]
 name = "macrolog"
 version = "0.1.0"
+description = "Log meals by chatting with Claude; track calories, macros and weight in a local dashboard."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Eric Liswung" }]
+keywords = ["mcp", "claude", "nutrition", "calories", "macros", "food-log"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Utilities",
+]
 requires-python = ">=3.11"
 dependencies = ["mcp>=2,<3", "starlette", "uvicorn"]
 
@@ -8,13 +19,16 @@ dependencies = ["mcp>=2,<3", "starlette", "uvicorn"]
 dev = ["pytest"]
 app = ["pywebview>=6"]
 
+[project.urls]
+Homepage = "https://github.com/ericliswan/macrolog"
+
 [project.scripts]
 macrolog-mcp = "macrolog.mcp_server:main"
 macrolog-dash = "macrolog.dashboard:main"
 macrolog-app = "macrolog.app:main"
 
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
