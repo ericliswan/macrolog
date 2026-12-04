@@ -4,7 +4,7 @@ The Macrolog dashboard (`macrolog/static/`) uses Apple-style grouped cards: whit
 
 ## Type
 - Text: the system font (`-apple-system, system-ui`), 15px base.
-- Numbers: `ui-rounded` (SF Pro Rounded) with tabular figures. Hero 44px/700, week figure 34px, stats 26px, item kcal 16px/600.
+- Numbers: `ui-rounded` (SF Pro Rounded) with tabular figures. Hero 44px/700, week figure 34px, stats 26px, meal kcal 16px/600, item kcal 16px/500. Units sit after the number in a quieter 13px `small` (`withUnit()` in `app.js`).
 - Card titles are 15px/600 and section labels 13px/600 in `--text-2`. No eyebrows and no all-caps.
 
 ## Colour
@@ -30,7 +30,11 @@ All tokens are CSS variables in `style.css` `:root`, with a dark override under 
 ## Components
 - **Cards:** 14px radius, 20px padding, a soft shadow in light and none in dark. Cards are never nested.
 - **Ring:** 12px stroke with round caps. It fills over .9s on load, which is the one motion moment, and reduced motion turns it off.
-- **Meals:** hairline rows. Row actions (Edit / Delete) only show on hover or focus where a pointer can hover.
+- **Ring:** a hollow pace marker on the track shows where you should be by now; the pace note below the equation carries the same circle as its key.
+- **Macros:** with targets, each macro is a meter bar; without one, a plain row (swatch, name, value) on hairlines. Fibre is hidden when it has no target.
+- **Meals:** one head per meal (type, then time and description in `--text-2`), hairline item rows. Edit and Delete are pencil and trash icon buttons in a fixed 62px column (74px with 36px targets on touch), so kcal lines up in every row. They show only on hover or focus where a pointer can hover. Delete arms to a red Confirm on the first click. On phones the edit form is a two-column grid.
+- **Heatmap:** month labels above the columns, aligned to the column where each month starts.
 - **Range control:** an iOS-style segmented control.
-- **Buttons:** filled grey by default. Primary is the blue fill. Text links are blue and underline on hover.
+- **Buttons:** filled grey by default (Settings is one). Primary is the blue fill. Form buttons are content-width, never stretched. Disabled buttons go transparent with muted text. Text links are blue.
+- **Fields:** 34px tall in the Settings grid, so labels line up across text, date, time and select fields.
 - **Icons:** inline SVG, never unicode glyphs.
