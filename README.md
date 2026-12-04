@@ -1,35 +1,42 @@
 # macrolog
 
-A food diary that lives in the Claude desktop app. You tell Claude what you ate. Claude estimates the calories and macros, and an MCP server stores them in a local SQLite file and keeps the totals. A dashboard at http://127.0.0.1:8765 shows today's budget, your meals, trend charts and weight. The full design is in [SPEC.md](SPEC.md).
+A food diary that lives in the Claude desktop app. You tell Claude what you ate. Claude estimates the calories and macros, and an MCP server stores them in a local SQLite file and keeps the totals. A dashboard shows today's budget, your meals, trend charts and weight. Everything stays on your computer. The full design is in [SPEC.md](SPEC.md).
 
-## Setup
+## Install
 
-```bash
-cd macrolog
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e .
-```
+### Mac app (no Python needed)
 
-In the Claude desktop app, open Settings → Developer → Edit Config and add:
+1. Download `Macrolog-…-mac-arm64.zip` (Apple Silicon) or `…-mac-x86_64.zip` (Intel) from [Releases](https://github.com/ericliswan/macrolog/releases), unzip it, and drag Macrolog to Applications.
+2. Open it. The app isn't signed by Apple yet, so macOS blocks it the first time: click Done, then open System Settings → Privacy & Security, scroll down to "Macrolog was blocked" and click **Open Anyway**. (Or run `xattr -dr com.apple.quarantine /Applications/Macrolog.app` once.)
+3. In the Claude desktop app, open Settings → Developer → Edit Config and add:
 
 ```json
 {
   "mcpServers": {
     "macrolog": {
-      "command": "/absolute/path/to/macrolog/.venv/bin/macrolog-mcp"
+      "command": "/Applications/Macrolog.app/Contents/MacOS/Macrolog",
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-On Windows the command is `C:\\path\\to\\macrolog\\.venv\\Scripts\\macrolog-mcp.exe`. Backslashes must be doubled in JSON.
+Opening Macrolog shows the dashboard in its own window. Claude runs the same app in the background (`mcp`) to log your meals. Both use the same database, so they stay in sync.
 
-Then:
+### With Python (any OS)
 
-1. Fully quit the app and open it again.
+```bash
+pipx install macrolog              # or: pipx install "macrolog[app]" to also get the macrolog-app window
+which macrolog-mcp                 # use this full path as "command" in the config above, without "args"
+```
+
+On Windows the path looks like `C:\\Users\\you\\.local\\bin\\macrolog-mcp.exe`. Backslashes must be doubled in JSON.
+
+### Then
+
+1. Fully quit the Claude app and open it again.
 2. Click "+" in the chat box, then Connectors. macrolog and its tools should be listed. The app asks for your approval the first time Claude uses each tool.
-3. Open the dashboard at http://127.0.0.1:8765.
+3. Say what you ate. The first time, Claude asks about your goal and targets (defaults: maintain weight, 2000 kcal). You can change them later in the dashboard's Settings.
 
 ## Configuration
 
@@ -43,20 +50,7 @@ Set these environment variables in an `"env": {}` block next to `"command"`:
 
 ## Dashboard
 
-The MCP server runs the dashboard itself, so the dashboard is up whenever the Claude app is open. When the app is closed, run `macrolog-dash` to start the dashboard on its own. It only accepts connections from `127.0.0.1` and `localhost`.
-
-## Mac app
-
-To open the dashboard in its own window, without needing the Claude app or a browser:
-
-```bash
-pip install -e ".[app]"
-sh scripts/make_app.sh            # builds ~/Applications/Macrolog.app
-```
-
-Open Macrolog from Launchpad or Spotlight, or drag it to the Dock. The app runs its own copy of the dashboard on a free port and uses the same database as Claude, so both stay in sync. Closing the window quits the app. `macrolog-app` starts it from a terminal.
-
-The app is a small launcher for this folder's `.venv`. If you move the folder or recreate the venv, run `make_app.sh` again. On other systems, use Chrome or Edge instead: open the dashboard and choose "Install" in the address bar.
+The Mac app shows the dashboard in a window. The MCP server also serves it at http://127.0.0.1:8765 whenever the Claude app is open, and `macrolog-dash` starts it on its own. It only accepts connections from `127.0.0.1` and `localhost`.
 
 ## Backups and export
 
@@ -80,12 +74,20 @@ Then open http://127.0.0.1:8799. The script won't write to the real database or 
   - macOS: `~/Library/Logs/Claude`
   - Windows: `%APPDATA%\Claude\logs`
   - Linux: `~/.config/Claude/logs`
-- Run `macrolog-mcp` in a terminal to see startup errors.
+- Run `macrolog-mcp` (or `/Applications/Macrolog.app/Contents/MacOS/Macrolog mcp`) in a terminal to see startup errors.
 - If the dashboard doesn't load, port 8765 may already be in use. Set `MACROLOG_PORT` to a different port.
 
-## Tests
+## Development
 
 ```bash
-pip install -e ".[dev]"
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev,app]"
 pytest
+pip install pyinstaller && pyinstaller packaging/macrolog.spec    # builds dist/Macrolog.app
 ```
+
+## Releasing
+
+Bump `version` in `pyproject.toml`, commit, then push a matching tag: `git tag v0.2.0 && git push origin v0.2.0`. The release workflow publishes to PyPI and attaches Apple Silicon and Intel builds of Macrolog.app to a GitHub release.
+
+One-time setup: on PyPI, add a trusted publisher for this repo (workflow `release.yml`, environment `pypi`), and create an environment named `pypi` in the repo's GitHub settings.
