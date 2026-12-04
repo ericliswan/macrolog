@@ -69,3 +69,13 @@ def test_weight_chart_and_top_foods(client):
     assert list(client.get("/api/weights" + q).json()["weigh_ins"].values()) == [60]
     assert client.get("/api/top-foods" + q).json()[0]["name"] == "toast"
     assert client.get("/api/top-foods?start=nope&end=x").status_code == 400
+
+
+def test_export_csv(client):
+    s.log_meal(items=[Item(name="toast, buttered", calories=200, protein_g=6, carbs_g=30, fat_g=5)], description="toast")
+    r = client.get("/api/export.csv?table=items")
+    assert r.headers["content-type"].startswith("text/csv") and "attachment" in r.headers["content-disposition"]
+    lines = r.text.splitlines()
+    assert lines[0].startswith("log_date,eaten_at") and '"toast, buttered"' in lines[1]
+    assert client.get("/api/export.csv?table=targets").text.count("\n") == 2
+    assert client.get("/api/export.csv?table=settings").status_code == 400

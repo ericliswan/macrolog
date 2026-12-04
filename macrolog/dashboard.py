@@ -2,6 +2,8 @@
 
 The API calls the MCP tool functions, so validation and numbers match the chat exactly.
 """
+import csv
+import io
 import json
 import logging
 import socket
@@ -146,6 +148,34 @@ async def delete_item(request):
     return await _call(t.delete_item, item_id=request.path_params["id"])
 
 
+EXPORTS = {
+    "items": "SELECT m.log_date, m.eaten_at, m.meal_type, m.description, i.name, i.quantity, i.calories, i.protein_g, "
+             "i.carbs_g, i.fat_g, i.fibre_g, i.source, i.confidence FROM items i JOIN meals m ON m.id = i.meal_id "
+             "ORDER BY m.eaten_at, i.id",
+    "weights": "SELECT measured_on, kg, note FROM weights ORDER BY measured_on",
+    "targets": "SELECT effective_from, calories, protein_g, carbs_g, fat_g, fibre_g, water_ml, note "
+               "FROM targets ORDER BY effective_from",
+}
+
+
+async def export_csv(request):
+    table = request.query_params.get("table")
+    if table not in EXPORTS:
+        return JSONResponse({"error": f"table must be one of {', '.join(EXPORTS)}"}, 400)
+
+    def run():
+        with t._lock:
+            cur = t.conn().execute(EXPORTS[table])
+            out = io.StringIO()
+            w = csv.writer(out)
+            w.writerow(c[0] for c in cur.description)
+            w.writerows(cur)
+            return out.getvalue()
+    name = f"macrolog-{table}-{timeutil.today(t._settings()['day_rollover_hour'])}.csv"
+    return Response(await run_in_threadpool(run), media_type="text/csv",
+                    headers={"content-disposition": f'attachment; filename="{name}"'})
+
+
 async def bad_body(request, exc):
     return JSONResponse({"error": str(exc)}, 400)
 
@@ -164,6 +194,7 @@ def create_app(port: int = config.PORT) -> Starlette:
             Route("/api/days/{date}", days, methods=["POST"]),
             Route("/api/meals/{id:int}", delete_meal, methods=["DELETE"]),
             Route("/api/items/{id:int}", delete_item, methods=["DELETE"]),
+            Route("/api/export.csv", export_csv),
             Mount("/", StaticFiles(directory=STATIC, html=True)),
         ],
         middleware=[Middleware(BaseHTTPMiddleware, dispatch=guard)],
