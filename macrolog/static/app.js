@@ -156,20 +156,27 @@ function renderMeals(day) {
   ].join("");
   const del = (kind, id, what) => `<button class="del" data-kind="${kind}" data-id="${id}" title="Delete ${what}">${ICONS.del}<span class="vh">Delete ${what}</span></button>`;
   const pcf = (n) => `<span>P ${fmt(n.protein_g)}</span> · <span>C ${fmt(n.carbs_g)}</span> · <span>F ${fmt(n.fat_g)}</span>`;  // spans stop a wrap splitting "C" from its value
+  const row = (it, pre = "") => `<li>
+        <span class="item"><span class="name">${esc(it.name)}${tags(it)}</span>
+          <span class="detail">${pre}${it.quantity ? `${esc(it.quantity)} · ` : ""}${pcf(it)}</span></span>
+        <span class="kcal">${withUnit(fmt(E(it.calories)), u)}</span>
+        <span class="acts"><button class="edit" data-id="${it.id}" title="Edit">${ICONS.edit}<span class="vh">Edit</span></button>${del("items", it.id, "item")}</span></li>`;
   const order = ["breakfast", "lunch", "dinner", "snack"];
   const html = order.map((type) => {
     const meals = day.meals.filter((m) => m.meal_type === type);
-    return meals.map((m) => { const open = state.open.has(m.id), t = m.totals; return `<div class="meal">
+    return meals.map((m) => {
+      const when = `${cap(type)} · ${esc(m.eaten_at.slice(11, 16))} · `;
+      // a food logged on its own has nothing to expand, so it is a plain row (deleting it deletes the meal)
+      if (m.items.length === 1) return `<div class="meal"><ul class="items single">${row(m.items[0], when)}</ul></div>`;
+      const open = state.open.has(m.id), t = m.totals;
+      return `<div class="meal">
       <div class="meal-head"><button class="title" data-meal="${m.id}" aria-expanded="${open}" aria-controls="meal-${m.id}">${ICONS.chev}
           <span class="item"><span class="name">${esc(cap(m.description))}${m.items.some((it) => it.confidence === "low") ? `<span class="tag low" title="Has a low-confidence estimate">low confidence</span>` : ""}</span>
-          <span class="detail">${cap(type)} · ${esc(m.eaten_at.slice(11, 16))} · ${pcf(t)}</span></span></button>
+          <span class="detail">${when}${pcf(t)}</span></span></button>
         <span class="kcal">${withUnit(fmt(E(t.calories)), u)}</span>
         <span class="acts">${del("meals", m.id, "meal")}</span></div>
-      <ul class="items" id="meal-${m.id}"${open ? "" : " hidden"}>${m.items.map((it) => `<li>
-        <span class="item"><span class="name">${esc(it.name)}${tags(it)}</span>
-          <span class="detail">${it.quantity ? `${esc(it.quantity)} · ` : ""}${pcf(it)}</span></span>
-        <span class="kcal">${withUnit(fmt(E(it.calories)), u)}</span>
-        <span class="acts"><button class="edit" data-id="${it.id}" title="Edit">${ICONS.edit}<span class="vh">Edit</span></button>${del("items", it.id, "item")}</span></li>`).join("")}</ul></div>`; }).join("");
+      <ul class="items" id="meal-${m.id}"${open ? "" : " hidden"}>${m.items.map((it) => row(it)).join("")}</ul></div>`;
+    }).join("");
   }).join("");
   $("#meals").innerHTML = html || `<p class="empty">${day.budget.is_today ? "Nothing logged yet. Tell Claude what you ate, or add it below." : "Nothing logged."}</p>`;
 }
