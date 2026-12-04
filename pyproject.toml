@@ -6,10 +6,12 @@ dependencies = ["mcp>=2,<3", "starlette", "uvicorn"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+app = ["pywebview>=6"]
 
 [project.scripts]
 macrolog-mcp = "macrolog.mcp_server:main"
 macrolog-dash = "macrolog.dashboard:main"
+macrolog-app = "macrolog.app:main"
 
 [build-system]
 requires = ["setuptools>=61"]

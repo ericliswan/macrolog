@@ -237,17 +237,18 @@ def _bind(port: int) -> socket.socket:
     return sock
 
 
-def start_in_background(port: int = config.PORT) -> bool:
-    """Serve the dashboard from a daemon thread. Returns False if the port is taken (another copy is running)."""
+def start_in_background(port: int = config.PORT) -> int | None:
+    """Serve the dashboard from a daemon thread and return its port (0 = any free one), or None if the port is taken."""
     try:
         sock = _bind(port)
     except OSError:
         log.info("port %s is in use, not starting the dashboard", port)
-        return False
+        return None
+    port = sock.getsockname()[1]
     server = uvicorn.Server(_config(port))
     threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True, name="dashboard").start()
     log.info("dashboard at http://127.0.0.1:%s", port)
-    return True
+    return port
 
 
 def main():
