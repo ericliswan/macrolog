@@ -73,16 +73,15 @@ button, input, select {
 input, select { background: var(--card); border: 1px solid var(--line); padding: 6px 10px; }
 button { cursor: pointer; font-weight: 500; transition: background-color .15s; }
 button:hover { background: var(--fill-2); }
-button:disabled { opacity: .4; cursor: default; background: var(--fill); }
+button:disabled { cursor: default; background: transparent; color: var(--muted); }
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 45%, transparent); outline-offset: 1px; }
 .primary { background: var(--accent-fill); color: #fff; }
 .primary:hover { background: color-mix(in srgb, var(--accent-fill) 88%, #000); }
-.link, .edit, .del { background: none; color: var(--blue); padding: 4px 6px; }
-.link:hover, .edit:hover { background: none; text-decoration: underline; }
-.del:hover { background: var(--fill); }
-.del { color: var(--text-2); }
-.del.armed { background: var(--critical); color: #fff; }
+.link { background: none; color: var(--blue); padding: 4px 6px; }
+.link:hover { background: none; text-decoration: underline; }
 .icon { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+small { font-size: 13px; font-weight: 500; color: var(--text-2); }
 
 /* ---- header */
 header {
@@ -91,8 +90,9 @@ header {
 }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; margin-right: 8px; }
 .datenav { display: flex; align-items: center; gap: 6px; }
-.datenav input { font-weight: 600; }
-.strip { flex: 1 1 auto; font-size: 14px; color: var(--text-2); }
+.datenav > * { height: 32px; }
+.datenav input { font-weight: 600; background: var(--fill); border: 0; padding: 0 10px; }
+.strip { flex: 1 1 auto; font-size: 14px; color: var(--text-2); text-align: right; }
 .strip span:first-child { color: var(--text); font-weight: 600; }
 .strip span + span::before { content: "·"; margin: 0 8px; color: var(--text-2); }
 #streak { font-size: 14px; color: var(--text-2); }
@@ -116,7 +116,7 @@ main {
 }
 
 /* ---- today */
-.daily { display: flex; gap: 20px; align-items: center; }
+.daily-body { display: flex; gap: 20px; align-items: center; }
 #ring { width: 120px; flex: none; }
 .ring-bg, .ring-fg { fill: none; stroke-width: 12; }
 .ring-bg { stroke: var(--fill); }
@@ -125,15 +125,18 @@ main {
   stroke-dasharray: 314.16; stroke-dashoffset: 314.16;  /* starts empty, so the first load fills it */
   transition: stroke-dashoffset .9s cubic-bezier(.16, 1, .3, 1);
 }
-.pace-tick { stroke: var(--text); stroke-width: 2.5; stroke-linecap: round; }
+.pace-tick { fill: var(--card); stroke: var(--text); stroke-width: 2.5; }
 .ring-pct { fill: var(--text); font: 600 22px var(--num); }
 .ring-sub { fill: var(--text-2); font-size: 11px; }
 .hero, .big { display: block; font: 700 44px/1 var(--num); letter-spacing: -.02em; }
 .big { font-size: 34px; }
 .hero-unit { display: block; font-size: 15px; font-weight: 500; margin: 4px 0 2px; }
 .equation .sub { display: block; }
-#pace { margin-top: 6px; }
-#weekly .need { margin-top: 10px; font-size: 14px; }
+.note { margin-top: 10px; font-size: 14px; }
+.paced::before {  /* key for the hollow pace marker on the ring */
+  content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; vertical-align: -1px;
+  border: 2px solid var(--text); border-radius: 50%;
+}
 
 /* ---- macros */
 .meter { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin-bottom: 12px; font-size: 14px; }
@@ -145,23 +148,30 @@ main {
 .meter.fat_g .bar i { background: var(--s3); }
 .meter.fibre_g .bar i { background: var(--s4); }
 .meter.water .bar i { background: var(--water); }
+.meter.plain { grid-template-columns: 1fr auto; align-items: baseline; margin: 0; padding: 9px 0; border-top: 1px solid var(--line); }
+.meter.plain:first-child { border-top: 0; padding-top: 0; }
+.meter.plain > span:first-child { display: flex; align-items: center; gap: 8px; }
+.meter.plain .val { color: var(--text); font: 600 16px var(--num); }
+.meter.plain .sw { background: var(--blue); }
+.meter.carbs_g .sw { background: var(--s2); } .meter.fat_g .sw { background: var(--s3); } .meter.water .sw { background: var(--water); }
 
 /* ---- meals */
 .toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
-.type { text-transform: capitalize; margin: 18px 0 2px; }
-.type:first-child { margin-top: 0; }
-.meal-head, .items li {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 12px; align-items: center;
-  padding: 10px 0; border-bottom: 1px solid var(--line);
-}
-.meal-head { grid-template-columns: auto minmax(0, 1fr) auto auto; font-weight: 600; }
-.meal-head .time { color: var(--text-2); font-weight: 400; }
+.meal + .meal { margin-top: 22px; }
+.meal-head, .items li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: center; }
+.meal-head { padding-bottom: 8px; }
+.meal-head .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; font-weight: 600; }
+.meal-head .meta { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 400; color: var(--text-2); }
 .items { list-style: none; margin: 0; padding: 0; }
-.items li { padding-left: 16px; }
+.items li { padding: 9px 0; border-top: 1px solid var(--line); }
 .item { display: grid; gap: 1px; min-width: 0; }
 .detail { font-size: 13px; color: var(--text-2); }
 .kcal { font: 600 16px var(--num); text-align: right; white-space: nowrap; }
-.acts { display: flex; justify-content: flex-end; gap: 2px; min-width: 6.5rem; font-size: 13px; }
+.items .kcal { font-weight: 500; }
+.acts { display: flex; justify-content: flex-end; gap: 2px; min-width: 62px; }  /* room for two buttons, so the kcal column lines up */
+.acts button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 8px; background: none; color: var(--text-2); }
+.acts button:hover { background: var(--fill); color: var(--text); }
+.acts .del.armed { width: auto; padding: 0 10px; font-size: 13px; background: color-mix(in srgb, var(--critical) 80%, #000); color: #fff; }  /* darkened so white text passes 4.5:1 in dark mode */
 @media (hover: hover) {
   .acts { opacity: 0; transition: opacity .15s; }
   .meal-head:hover .acts, .items li:hover .acts, .acts:focus-within, .acts:has(.armed) { opacity: 1; }
@@ -174,9 +184,12 @@ main {
 .empty { color: var(--text-2); padding: 8px 0; }
 .items li:has(> .item-edit) { display: block; }
 .item-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.item-edit input { width: 5.5rem; padding: 4px 8px; }
-.item-edit input[name="name"] { width: 12rem; }
+.item-edit input { width: 4.25rem; padding: 4px 8px; }
+.item-edit > input { flex: 1 1 6rem; }  /* name and quantity take the slack, so the row fits before it wraps */
 .item-edit label { color: var(--text-2); font-size: 13px; }
+.item-edit button { padding: 4px 12px; }
+.item-edit button:not(.cancel) { background: var(--accent-fill); color: #fff; }
+.item-edit .cancel { background: none; color: var(--blue); padding: 4px 6px; }
 
 #add summary {
   display: inline-flex; align-items: center; gap: 6px; margin-top: 14px; padding: 6px 4px;
@@ -187,6 +200,8 @@ main {
 
 /* ---- six months */
 .six .row { align-items: flex-start; }
+.months { position: relative; height: 16px; max-width: 34rem; margin-bottom: 2px; font-size: 11px; color: var(--text-2); }
+.months span { position: absolute; top: 0; }
 .heatmap {
   display: grid; grid-template-rows: repeat(7, auto); grid-auto-flow: column; grid-auto-columns: minmax(8px, 1fr);
   gap: 3px; max-width: 34rem; overflow-x: auto;
@@ -204,6 +219,7 @@ main {
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 24px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 .stat .label { font-size: 13px; color: var(--text-2); }
 .stat .value { font: 600 26px/1.15 var(--num); margin: 2px 0; }
+.stat .value small { font-size: 15px; }
 .stat .sub { font-size: 13px; }
 .stat button { margin-top: 8px; font-size: 13px; padding: 4px 10px; }
 .stat button.armed { background: var(--accent-fill); color: #fff; }
@@ -213,7 +229,6 @@ main {
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0; margin: 0 0 10px; font-size: 12px; color: var(--text-2); }
 .legend li { display: flex; align-items: center; gap: 6px; text-transform: none; }
 #meal-legend { margin: 10px 0 0; justify-content: center; }
-#meal-legend li::first-letter { text-transform: uppercase; }
 .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .sw.good { background: var(--good); } .sw.warn { background: var(--warn); } .sw.today { background: var(--today); }
 .sw.band { background: var(--band); border: 1px solid var(--line); }
@@ -248,7 +263,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .4); }
 .grid h3, .grid .msg, .grid #macro-hint { grid-column: 1 / -1; margin: 0; }
 .grid h3 { font-size: 15px; color: var(--text); }
 .grid label { display: grid; gap: 4px; font-size: 13px; color: var(--text-2); }
-.grid > button { background: var(--accent-fill); color: #fff; }
+.grid label > input, .grid label > select { height: 34px; }  /* date, time and select boxes match text fields */
+select[name="goal_mode"], select[name="week_start"], select[name="meal_type"] { text-transform: capitalize; }
+.grid > button { justify-self: start; padding: 6px 18px; background: var(--accent-fill); color: #fff; }
 .grid > button:hover { background: color-mix(in srgb, var(--accent-fill) 88%, #000); }
 .msg:empty, #macro-hint:empty { display: none; }
 
@@ -265,18 +282,23 @@ dialog::backdrop { background: rgba(0, 0, 0, .4); }
   #open-settings { order: 1; margin-left: auto; }
   .datenav { order: 2; flex: 1 1 100%; }
   .datenav input { flex: 1; }
-  .strip { order: 3; }
+  .strip { order: 3; text-align: left; }
   #streak { order: 4; }
   main { padding: 12px 16px 32px; gap: 12px; }
   .budget { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .card { padding: 16px; }
   #ring { width: 96px; }
-  .daily { gap: 16px; }
+  .daily-body { gap: 16px; }
   .hero { font-size: 38px; }
   .charts { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-  .items li { padding-left: 8px; }
-  .acts { grid-column: 1 / -1; min-width: 0; margin-top: -4px; }
-  .meal-head .acts { grid-column: auto; margin-top: 0; }
+  .item-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .item-edit input { width: 100%; min-width: 0; }
+  .item-edit label { display: grid; grid-template-columns: 2rem minmax(0, 1fr); align-items: center; }
+  .item-edit .cancel { justify-self: start; }
+}
+@media (hover: none) {
+  .acts { min-width: 74px; }
+  .acts button { width: 36px; height: 36px; }  /* finger-sized */
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

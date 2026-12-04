@@ -20,6 +20,8 @@ const E = (kcal) => (unit() === "kJ" ? kcal * 4.184 : kcal);
 const addDays = (d, n) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const dayFmt = (d, o) => new Date(d + "T00:00:00Z").toLocaleDateString(undefined, { timeZone: "UTC", ...o });
 const weekday = (d) => dayFmt(d, { weekday: "short" });
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const withUnit = (n, u) => `${n}<small> ${u}</small>`;  // number with a quieter unit, Apple Health style
 const left = (n, u = "") => (n >= 0 ? `${fmt(n)}${u} left` : `${fmt(-n)}${u} over`);
 
 async function api(path, method = "GET", body) {
@@ -110,19 +112,22 @@ function renderBudget(b) {
     pace = `Finished ${fmt(E(Math.abs(d.remaining)))} ${d.remaining >= 0 ? "under" : "over"} · ${d.status}${d.hit ? " (hit)" : ""}`;
   }
   $("#pace").textContent = pace;
+  $("#pace").classList.toggle("paced", !!b.pace);
 
   const meter = (label, m, u, k) => `<div class="meter ${k}"><span>${label}</span>
       <span class="val">${fmt(m.eaten)} / ${fmt(m.target)}${u} · ${left(m.remaining, u)}</span>
       <span class="bar"><i style="width:${Math.min(m.progress ?? m.eaten / m.target, 1) * 100}%"></i></span></div>`;
+  const plain = (label, v, u, k) =>
+    `<div class="meter plain ${k}"><span><i class="sw"></i>${label}</span><span class="val">${withUnit(fmt(v), u)}</span></div>`;
   const names = { protein_g: "Protein", carbs_g: "Carbs", fat_g: "Fat", fibre_g: "Fibre" };
   let html = Object.entries(names).map(([k, label]) => {
     const m = b.macros[k];
     if (m.target != null) return meter(label, m, " g", k);
-    return k !== "fibre_g" ? `<div class="meter"><span>${label}</span><span class="val">${fmt(m.eaten)} g</span></div>` : "";
+    return k !== "fibre_g" ? plain(label, m.eaten, "g", k) : "";
   }).join("");
   const w = b.water;
   html += w.target ? meter("Water", { eaten: w.ml, target: w.target, remaining: w.remaining }, " ml", "water")
-                   : `<div class="meter"><span>Water</span><span class="val">${fmt(w.ml)} ml</span></div>`;
+                   : plain("Water", w.ml, "ml", "water");
   $("#macros").innerHTML = html;
 
   const wk = b.weekly;
@@ -133,7 +138,7 @@ function renderBudget(b) {
   }
   $("#weekly").innerHTML = `<p class="big">${fmt(E(Math.abs(wk.remaining)))}</p>
     <p class="hero-unit">${u} ${wk.remaining >= 0 ? "left" : "over"} this week</p>
-    <p class="sub">${fmt(E(wk.target))} target − ${fmt(E(wk.eaten))} eaten</p><p class="need">${need}</p>`;
+    <p class="sub">${fmt(E(wk.target))} target − ${fmt(E(wk.eaten))} eaten</p><p class="note">${need}</p>`;
 }
 
 function renderMeals(day) {
@@ -145,54 +150,58 @@ function renderMeals(day) {
   state.items = Object.fromEntries(day.meals.flatMap((m) => m.items).map((it) => [it.id, it]));
   const u = unit();
   const tags = (it) => [
-    it.confidence === "low" ? `<span class="tag low" title="Low-confidence estimate">≈ low confidence</span>` : "",
+    it.confidence === "low" ? `<span class="tag low" title="Low-confidence estimate">low confidence</span>` : "",
     it.source === "saved_food" ? `<span class="tag">saved</span>` : "",
     it.source === "label" ? `<span class="tag">label</span>` : "",
   ].join("");
-  const del = (kind, id) => `<button class="del" data-kind="${kind}" data-id="${id}">Delete</button>`;
+  const del = (kind, id, what) => `<button class="del" data-kind="${kind}" data-id="${id}" title="Delete ${what}">${ICONS.del}<span class="vh">Delete ${what}</span></button>`;
   const order = ["breakfast", "lunch", "dinner", "snack"];
   const html = order.map((type) => {
     const meals = day.meals.filter((m) => m.meal_type === type);
-    if (!meals.length) return "";
-    return `<h3 class="type">${type}</h3>` + meals.map((m) => `<div class="meal">
-      <div class="meal-head"><span class="time">${esc(m.eaten_at.slice(11, 16))}</span>
-        <span class="desc">${esc(m.description)}</span><span class="kcal">${fmt(E(m.totals.calories))} ${u}</span>
-        <span class="acts">${del("meals", m.id)}</span></div>
+    return meals.map((m) => `<div class="meal">
+      <div class="meal-head"><span class="title">${cap(type)}<span class="meta">${esc(m.eaten_at.slice(11, 16))} · ${esc(cap(m.description))}</span></span>
+        <span class="kcal">${withUnit(fmt(E(m.totals.calories)), u)}</span>
+        <span class="acts">${del("meals", m.id, "meal")}</span></div>
       <ul class="items">${m.items.map((it) => `<li>
         <span class="item"><span class="name">${esc(it.name)}${tags(it)}</span>
           <span class="detail">${it.quantity ? `${esc(it.quantity)} · ` : ""}P ${fmt(it.protein_g)} · C ${fmt(it.carbs_g)} · F ${fmt(it.fat_g)}</span></span>
-        <span class="kcal">${fmt(E(it.calories))}</span>
-        <span class="acts"><button class="edit" data-id="${it.id}">Edit</button>${del("items", it.id)}</span></li>`).join("")}</ul></div>`).join("");
+        <span class="kcal">${withUnit(fmt(E(it.calories)), u)}</span>
+        <span class="acts"><button class="edit" data-id="${it.id}" title="Edit">${ICONS.edit}<span class="vh">Edit</span></button>${del("items", it.id, "item")}</span></li>`).join("")}</ul></div>`).join("");
   }).join("");
   $("#meals").innerHTML = html || `<p class="empty">${day.budget.is_today ? "Nothing logged yet. Tell Claude what you ate, or add it below." : "Nothing logged."}</p>`;
 }
 
+const ICONS = {
+  edit: `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="m10.5 3 2.5 2.5L6 12.5l-3.25.75L3.5 10z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+  del: `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4.25 4.25l.6 9h6.3l.6-9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+};
+
 // ---- stats cards (§7.4)
 function renderStats(r) {
   const u = unit(), w = r.weight, m = r.maintenance, a = r.averages;
-  const kg = (n, d = 1) => `${n > 0 ? "+" : ""}${n.toFixed(d)} kg`;
+  const signed = (n, d) => `${n > 0 ? "+" : ""}${n.toFixed(d)}`, kg = (n, d = 1) => `${signed(n, d)} kg`;
   const card = (label, value, sub = "", extra = "") =>
     `<div class="stat"><div class="label">${label}</div><div class="value">${value}</div><p class="sub">${sub}</p>${extra}</div>`;
   const cards = [
-    card("Avg calories", a ? `${fmt(E(a.calories))}` : "–", a ? u : "no counted days"),
-    card("Avg protein", a ? `${fmt(a.protein_g)} g` : "–"),
+    card("Avg calories", a ? withUnit(fmt(E(a.calories)), u) : "–", a ? "" : "no counted days"),
+    card("Avg protein", a ? withUnit(fmt(a.protein_g), "g") : "–"),
     card("Hit rate", r.hit_rate != null ? `${Math.round(r.hit_rate * 100)}%` : "–",
          r.counted_days ? `${Math.round(r.hit_rate * r.counted_days)} of ${r.counted_days} days` : ""),
   ];
   if (w.trend_kg != null) {
-    cards.push(card("Trend weight", `${w.trend_kg.toFixed(1)} kg`,
+    cards.push(card("Trend weight", withUnit(w.trend_kg.toFixed(1), "kg"),
                     w.weekly_change_kg != null ? `${kg(w.weekly_change_kg, 2)}/week (last 21 days)` : "need 2+ weigh-ins"));
     const proj = w.projected_goal_date ? `on track for ${dayFmt(w.projected_goal_date, { day: "numeric", month: "short", year: "numeric" })}`
                                        : "not reached at the current rate";
     cards.push(w.kg_to_goal != null
-      ? card("To goal", kg(w.kg_to_goal), (w.required_kg_per_week != null ? `needs ${kg(w.required_kg_per_week, 2)}/week · ` : "") + proj)
+      ? card("To goal", withUnit(signed(w.kg_to_goal, 1), "kg"), (w.required_kg_per_week != null ? `needs ${kg(w.required_kg_per_week, 2)}/week · ` : "") + proj)
       : card("To goal", "–", "set a goal weight in Settings"));
   } else {
     cards.push(card("Trend weight", "–", "log a weigh-in in Settings"));
   }
   if (m) {
     const s = m.suggested_target;
-    cards.push(card("Est. maintenance", fmt(E(m.maintenance)), `${u} · from ${m.counted_days} days of logging`,
+    cards.push(card("Est. maintenance", withUnit(fmt(E(m.maintenance)), u), `from ${m.counted_days} days of logging`,
       s != null ? `<p class="sub">Suggested target ${fmt(E(s))} ${u}</p><button id="use-suggested" data-kcal="${Math.round(s)}">Set as target</button>` : ""));
   } else {
     cards.push(card("Est. maintenance", "–", `needs 14 logged days and 5 weigh-ins in the last 21 days (${w.weigh_ins_21d} so far)`));
@@ -312,13 +321,13 @@ function renderMealTypes(by) {
   const total = types.reduce((n, t) => n + by[t], 0);
   upsertChart("meals", "#meal-chart", {
     type: "doughnut",
-    data: { labels: types, datasets: [{ data: types.map((t) => E(by[t])), backgroundColor: types.map((t) => MEAL_COLOURS[t]),
+    data: { labels: types.map(cap), datasets: [{ data: types.map((t) => E(by[t])), backgroundColor: types.map((t) => MEAL_COLOURS[t]),
                                         borderColor: C.surface, borderWidth: 2 }] },
     options: { maintainAspectRatio: false, animation: false, cutout: "62%", plugins: { legend: { display: false },
       tooltip: { callbacks: { label: (i) => `${fmt(i.raw)} ${u} · ${Math.round((100 * i.raw) / E(total))}%` } } } },
   });
   $("#meal-legend").innerHTML = types.length
-    ? types.map((t) => `<li><i class="sw" style="background:${MEAL_COLOURS[t]}"></i>${t} ${Math.round((100 * by[t]) / total)}%</li>`).join("")
+    ? types.map((t) => `<li><i class="sw" style="background:${MEAL_COLOURS[t]}"></i>${cap(t)} ${Math.round((100 * by[t]) / total)}%</li>`).join("")
     : `<li>Nothing logged</li>`;
 }
 
@@ -332,6 +341,9 @@ const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "frida
 function renderHeatmap(rows) {
   const u = unit();
   const pad = (new Date(rows[0].date + "T00:00:00Z").getUTCDay() - WEEKDAYS.indexOf(state.settings.week_start) + 7) % 7;
+  const cols = Math.ceil((pad + rows.length) / 7), col = (i) => Math.floor((pad + i) / 7);
+  $("#months").innerHTML = rows.map((r, i) => (r.date.endsWith("-01") && col(i) < cols - 1
+    ? `<span style="left:calc(${col(i)} * (100% + 3px) / ${cols})">${dayFmt(r.date, { month: "short" })}</span>` : "")).join("");
   $("#heatmap").innerHTML = "<span></span>".repeat(pad) + rows.map((r) => {
     let cls = "", text = "nothing logged";
     if (r.excluded) { cls = "hatch"; text = "excluded"; }
@@ -362,10 +374,10 @@ document.querySelectorAll(".ranges button").forEach((btn) => {
 
 function armed(btn) {  // first click arms the button for 3 s, the second click goes through
   if (btn.classList.contains("armed")) return true;
-  const was = btn.textContent;
+  const was = btn.innerHTML;
   btn.classList.add("armed");
   btn.textContent = "Confirm";
-  setTimeout(() => { btn.classList.remove("armed"); btn.textContent = was; }, 3000);
+  setTimeout(() => { btn.classList.remove("armed"); btn.innerHTML = was; }, 3000);
   return false;
 }
 

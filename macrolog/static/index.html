@@ -22,7 +22,7 @@
   </nav>
   <div id="strip" class="strip" aria-live="polite"></div>
   <span id="streak" class="muted"></span>
-  <button id="open-settings" class="primary">Settings</button>
+  <button id="open-settings">Settings</button>
 </header>
 
 <main>
@@ -30,17 +30,19 @@
 
   <section class="budget">
     <article class="card daily">
+      <h2>Today</h2>
+      <div class="daily-body">
       <svg id="ring" viewBox="0 0 120 120" role="img" aria-label="Progress">
         <circle cx="60" cy="60" r="50" class="ring-bg"/>
         <circle cx="60" cy="60" r="50" class="ring-fg" id="ring-fg" transform="rotate(-90 60 60)"/>
-        <line id="pace-tick" x1="60" y1="3" x2="60" y2="17" class="pace-tick"/>
+        <circle id="pace-tick" cx="60" cy="10" r="5" class="pace-tick"/>
         <text x="60" y="58" text-anchor="middle" id="ring-pct" class="ring-pct"></text>
         <text x="60" y="76" text-anchor="middle" class="ring-sub">eaten</text>
       </svg>
       <div>
-        <h2>Today</h2>
         <p id="equation" class="equation"></p>
-        <p id="pace" class="sub"></p>
+        <p id="pace" class="note"></p>
+      </div>
       </div>
     </article>
     <article class="card">
@@ -87,6 +89,7 @@
         <li><i class="sw hatch"></i>Excluded</li><li><i class="sw empty"></i>Nothing logged</li>
       </ul>
     </div>
+    <div id="months" class="months" aria-hidden="true"></div>
     <div id="heatmap" class="heatmap" role="group" aria-label="Daily results, last 6 months"></div>
   </section>
 
