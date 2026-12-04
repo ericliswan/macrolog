@@ -90,3 +90,56 @@ def test_stdio_end_to_end(tmp_path):
             assert bad.is_error
 
     asyncio.run(run())
+
+
+# --- M2: saved foods, warnings, duplicate guard ---------------------------------
+
+from macrolog.mcp_server import SavedRef
+
+
+def shake(**kw):
+    return call(s.save_food, **{"name": "Protein shake", "serving": "1 shake", "calories": 400, "protein_g": 40,
+                                "carbs_g": 40, "fat_g": 8, "aliases": ["usual shake", "shake"], **kw})
+
+
+def test_saved_food_create_update_and_aliases():
+    f = shake()["saved_food"]
+    assert f["aliases"] == ["shake", "usual shake"]
+    f2 = shake(calories=450, aliases=["my shake"], name="protein SHAKE")["saved_food"]  # same food, case-insensitive
+    assert (f2["id"], f2["name"], f2["calories"], f2["aliases"]) == (f["id"], "Protein shake", 450, ["my shake"])
+    assert [x["name"] for x in call(s.list_saved_foods, query="my sh")["saved_foods"]] == ["Protein shake"]
+    with pytest.raises(ToolError, match="already"):
+        call(s.save_food, name="Oats", serving="50 g", calories=190, protein_g=6, carbs_g=33, fat_g=3.5,
+             aliases=["my shake"])
+    with pytest.raises(ToolError, match="alias"):
+        call(s.save_food, name="my shake", serving="x", calories=1, protein_g=0, carbs_g=0, fat_g=0)
+
+
+def test_log_saved_food_scaled_and_delete_keeps_items():
+    shake()
+    r = call(s.log_meal, items=[SavedRef(saved_food="usual shake", servings=1.5), weetbix()], description="shake")
+    it = r["meal"]["items"][0]
+    assert (it["name"], it["quantity"], it["calories"], it["source"]) == ("Protein shake", "1.5 × 1 shake", 600, "saved_food")
+    with pytest.raises(ToolError, match="close matches: protein shake"):
+        s.log_meal(items=[SavedRef(saved_food="protein shak")], description="x")
+    call(s.delete_saved_food, name="shake")
+    it = call(s.get_day)["meals"][0]["items"][0]
+    assert it["calories"] == 600 and "saved_food_id" not in it
+
+
+def test_add_items_and_warnings():
+    r = call(s.log_meal, items=[Item(name="milk", calories=130, protein_g=8.5, carbs_g=12, fat_g=5)], description="x")
+    assert "warnings" not in r
+    r = call(s.add_items, meal_id=r["meal"]["id"],
+             items=[Item(name="beer", calories=150, protein_g=1, carbs_g=12, fat_g=0),
+                    Item(name="feast", calories=3500, protein_g=150, carbs_g=400, fat_g=145)])
+    assert len(r["meal"]["items"]) == 3
+    assert [w.split(":")[0] for w in r["warnings"]] == ["beer", "feast"]
+
+
+def test_duplicate_guard():
+    a = call(s.log_meal, items=[weetbix()], description="x")
+    b = call(s.log_meal, items=[weetbix()], description="x again")
+    assert b["meal"]["id"] == a["meal"]["id"] and b["warnings"][0].startswith("possible_duplicate")
+    c = call(s.log_meal, items=[weetbix()], description="x again", allow_duplicate=True)
+    assert c["meal"]["id"] != a["meal"]["id"] and c["budget"]["daily"]["eaten"] == 268

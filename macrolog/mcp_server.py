@@ -1,9 +1,10 @@
+import difflib
 import functools
 import json
 import logging
 import sqlite3
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -15,12 +16,14 @@ from . import budget, db, timeutil
 
 INSTRUCTIONS = """\
 Macrolog is my food diary. You estimate calories and macros; the server stores them and does the maths.
-- Split a meal into items, each with its own estimate, and log the whole meal in one log_meal call.
+- If I mention a regular ("my usual shake", or a saved name), look it up with list_saved_foods and log it as a saved-food item {saved_food, servings}. The list is short, so fetch it once per conversation and reuse it.
+- Split a meal into items, each with its own estimate, and log the whole meal in one log_meal call, mixing saved-food items and estimated items.
 - If a portion is ambiguous and makes a big difference ("some pasta"), ask one short question. Otherwise assume a typical portion and say what you assumed.
 - Always fill in calories, protein, carbs and fat. Fill in fibre when reasonable, and set confidence.
 - Australian and NZ labels list energy in kJ: convert to kcal (divide by 4.184) before logging, and use source "label" for values read from a label or a photo of one.
 - Pass my original wording as description.
 - For "just now", leave out date and time. Otherwise pass date (the diary day) and/or time (HH:MM). Every response includes `now`, the server's local time; work from that.
+- If a response contains warnings, fix the entry or tell me about it.
 - After logging or editing, reply briefly: what was logged and its totals, then one budget line, e.g. "1,350 kcal and 62 g protein left today, ~500 behind pace". When goal_mode is gain, never present going over target as a bad thing.
 - "How much have I got left?" -> get_budget.
 """
@@ -44,6 +47,11 @@ class Item(BaseModel):
     fibre_g: NonNeg = None
     confidence: Literal["low", "medium", "high"] | None = None
     source: Literal["estimate", "label", "manual"] = "estimate"
+
+
+class SavedRef(BaseModel):
+    saved_food: str = Field(description="name or alias of a saved food")
+    servings: float = Field(1, gt=0)
 
 
 def conn() -> sqlite3.Connection:
@@ -104,32 +112,104 @@ def _meal(meal_id: int) -> dict:
     return m
 
 
-def _insert_items(meal_id: int, items: list[Item]):
+def _find_food(name: str) -> sqlite3.Row | None:
+    return conn().execute(
+        "SELECT * FROM saved_foods WHERE name = ? OR id = (SELECT food_id FROM saved_food_aliases WHERE alias = ?)",
+        (name, name)).fetchone()
+
+
+def _food_names() -> list[str]:
+    return [r[0] for r in conn().execute("SELECT name FROM saved_foods UNION ALL SELECT alias FROM saved_food_aliases")]
+
+
+def _resolve(items: list[Item | SavedRef]) -> list[dict]:
+    """Turn input items into item rows, looking up and scaling saved foods."""
+    rows = []
+    for i in items:
+        if isinstance(i, Item):
+            rows.append(i.model_dump() | {"saved_food_id": None})
+            continue
+        f = _find_food(i.saved_food)
+        if f is None:
+            close = difflib.get_close_matches(i.saved_food.lower(), [n.lower() for n in _food_names()], n=3, cutoff=0.5)
+            raise ValueError(f"unknown saved food {i.saved_food!r}" + (f"; close matches: {', '.join(close)}" if close else ""))
+        k = i.servings
+        rows.append({"name": f["name"], "quantity": f["serving"] if k == 1 else f"{k:g} × {f['serving']}",
+                     **{n: f[n] * k if f[n] is not None else None for n in NUTRIENTS},
+                     "source": "saved_food", "confidence": None, "saved_food_id": f["id"]})
+    return rows
+
+
+def _warnings(rows: list[dict]) -> list[str]:
+    out = []
+    for r in rows:
+        from_macros = 4 * r["protein_g"] + 4 * r["carbs_g"] + 9 * r["fat_g"]
+        diff = abs(r["calories"] - from_macros)
+        if diff > 0.15 * max(r["calories"], from_macros) and diff > 10:  # ignore noise on tiny items
+            out.append(f"{r['name']}: {r['calories']:.0f} kcal but macros add up to {from_macros:.0f} kcal "
+                       "(4/4/9); check the numbers unless it contains alcohol")
+        if r["calories"] > 3000:
+            out.append(f"{r['name']}: {r['calories']:.0f} kcal is unusually large for one item")
+    return out
+
+
+def _insert_items(meal_id: int, rows: list[dict]):
+    cols = ["name", "quantity", *NUTRIENTS, "source", "confidence", "saved_food_id"]
     conn().executemany(
-        "INSERT INTO items (meal_id, name, quantity, calories, protein_g, carbs_g, fat_g, fibre_g, source, confidence) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [(meal_id, i.name, i.quantity, i.calories, i.protein_g, i.carbs_g, i.fat_g, i.fibre_g, i.source, i.confidence)
-         for i in items])
+        f"INSERT INTO items (meal_id, {', '.join(cols)}) VALUES (?, {', '.join('?' * len(cols))})",
+        [[meal_id] + [r[c] for c in cols] for r in rows])
+
+
+def _recent_duplicate(rows: list[dict]) -> int | None:
+    names = sorted(r["name"].lower() for r in rows)
+    since = (timeutil.now() - timedelta(minutes=5)).isoformat(timespec="seconds")
+    for (mid,) in conn().execute("SELECT id FROM meals WHERE created_at >= ? ORDER BY id DESC", (since,)):
+        got = sorted(r[0].lower() for r in conn().execute("SELECT name FROM items WHERE meal_id = ?", (mid,)))
+        if got == names:
+            return mid
+    return None
 
 
 # --- logging -----------------------------------------------------------------
 
 @tool()
-def log_meal(items: list[Item], description: str, meal_type: MealType | None = None,
-             date: str | None = None, time: str | None = None, notes: str | None = None) -> str:
-    """Log a meal as a list of items with their estimated nutrition. Returns the meal and the updated budget."""
+def log_meal(items: list[Item | SavedRef], description: str, meal_type: MealType | None = None,
+             date: str | None = None, time: str | None = None, notes: str | None = None,
+             allow_duplicate: bool = False) -> str:
+    """Log a meal. Each item is either an estimate {name, quantity, calories, protein_g, carbs_g, fat_g, ...}
+    or a saved food {saved_food, servings}. Returns the meal, any warnings, and the updated budget."""
     if not items:
         raise ValueError("a meal needs at least one item")
+    rows = _resolve(items)
     s = _settings()
     eaten_at, log_date = timeutil.resolve_eaten_at(date, time, meal_type, s["day_rollover_hour"])
     meal_type = meal_type or timeutil.infer_meal_type(eaten_at, s["meal_windows"])
+    if not allow_duplicate and (dup := _recent_duplicate(rows)):
+        meal = _meal(dup)
+        return {"meal": meal, "warnings": [f"possible_duplicate: meal {dup} with the same items was logged in the "
+                                           "last 5 minutes, so nothing new was logged. Pass allow_duplicate=true "
+                                           "if this really is a second serving."],
+                "budget": budget.get_budget(conn(), meal["log_date"])}
     with db.transaction(conn()):
         meal_id = conn().execute(
             "INSERT INTO meals (log_date, eaten_at, meal_type, description, notes, created_at) VALUES (?, ?, ?, ?, ?, ?)",
             (log_date, eaten_at.isoformat(timespec="seconds"), meal_type, description, notes,
              timeutil.now().isoformat(timespec="seconds"))).lastrowid
-        _insert_items(meal_id, items)
-    return {"meal": _meal(meal_id), "budget": budget.get_budget(conn(), log_date)}
+        _insert_items(meal_id, rows)
+    return {"meal": _meal(meal_id), "warnings": _warnings(rows) or None, "budget": budget.get_budget(conn(), log_date)}
+
+
+@tool()
+def add_items(meal_id: int, items: list[Item | SavedRef]) -> str:
+    """Add items to an existing meal ("oh, and a Coke with that")."""
+    if not items:
+        raise ValueError("no items given")
+    _row("meals", meal_id)
+    rows = _resolve(items)
+    with db.transaction(conn()):
+        _insert_items(meal_id, rows)
+    meal = _meal(meal_id)
+    return {"meal": meal, "warnings": _warnings(rows) or None, "budget": budget.get_budget(conn(), meal["log_date"])}
 
 
 # --- editing -----------------------------------------------------------------
@@ -199,6 +279,69 @@ def delete_item(item_id: int) -> str:
     out = {"deleted_item": item_id, "budget": budget.get_budget(conn(), day)}
     out |= {"meal": _meal(meal_id)} if left else {"deleted_meal": meal_id}
     return out
+
+
+# --- saved foods -------------------------------------------------------------
+
+def _food_out(f: sqlite3.Row) -> dict:
+    out = {k: f[k] for k in f.keys() if k not in ("created_at", "updated_at")}
+    out["aliases"] = [r[0] for r in conn().execute(
+        "SELECT alias FROM saved_food_aliases WHERE food_id = ? ORDER BY alias", (f["id"],))]
+    return out
+
+
+@tool()
+def save_food(name: str, serving: str, calories: Annotated[float, Field(ge=0)], protein_g: Annotated[float, Field(ge=0)],
+              carbs_g: Annotated[float, Field(ge=0)], fat_g: Annotated[float, Field(ge=0)], fibre_g: NonNeg = None,
+              aliases: list[str] | None = None, notes: str | None = None) -> str:
+    """Create or update a saved food (values per serving). Giving aliases replaces the existing ones.
+    Past items logged from it keep their values."""
+    now_s = timeutil.now().isoformat(timespec="seconds")
+    c = conn()
+    with db.transaction(c):
+        clash = c.execute("SELECT 1 FROM saved_food_aliases WHERE alias = ? AND food_id IS NOT "
+                             "(SELECT id FROM saved_foods WHERE name = ?)", (name, name)).fetchone()
+        if clash:
+            raise ValueError(f"{name!r} is already an alias of another saved food")
+        c.execute(
+            "INSERT INTO saved_foods (name, serving, calories, protein_g, carbs_g, fat_g, fibre_g, notes, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET serving = excluded.serving, "
+            "calories = excluded.calories, protein_g = excluded.protein_g, carbs_g = excluded.carbs_g, "
+            "fat_g = excluded.fat_g, fibre_g = excluded.fibre_g, notes = COALESCE(excluded.notes, notes), "
+            "updated_at = excluded.updated_at",
+            (name, serving, calories, protein_g, carbs_g, fat_g, fibre_g, notes, now_s, now_s))
+        f = c.execute("SELECT * FROM saved_foods WHERE name = ?", (name,)).fetchone()
+        if aliases is not None:
+            c.execute("DELETE FROM saved_food_aliases WHERE food_id = ?", (f["id"],))
+            for a in dict.fromkeys(a.strip() for a in aliases if a.strip()):
+                if a.lower() == f["name"].lower():
+                    continue
+                if c.execute("SELECT 1 FROM saved_foods WHERE name = ?", (a,)).fetchone():
+                    raise ValueError(f"alias {a!r} is already the name of another saved food")
+                try:
+                    c.execute("INSERT INTO saved_food_aliases VALUES (?, ?)", (a, f["id"]))
+                except sqlite3.IntegrityError:
+                    raise ValueError(f"alias {a!r} already belongs to another saved food") from None
+    return {"saved_food": _food_out(f)}
+
+
+@tool(read_only_hint=True)
+def list_saved_foods(query: str | None = None) -> str:
+    """Saved foods (values are per serving), optionally filtered by a substring of the name or an alias."""
+    rows = conn().execute(
+        "SELECT * FROM saved_foods WHERE ?1 IS NULL OR name LIKE '%' || ?1 || '%' OR id IN "
+        "(SELECT food_id FROM saved_food_aliases WHERE alias LIKE '%' || ?1 || '%') ORDER BY name", (query,))
+    return {"saved_foods": [_food_out(f) for f in rows]}
+
+
+@tool(destructive_hint=True)
+def delete_saved_food(name: str) -> str:
+    """Delete a saved food (by name or alias). Past items keep their values."""
+    f = _find_food(name)
+    if f is None:
+        raise ValueError(f"no saved food called {name!r}")
+    conn().execute("DELETE FROM saved_foods WHERE id = ?", (f["id"],))
+    return {"deleted_saved_food": f["name"]}
 
 
 # --- reading -----------------------------------------------------------------
