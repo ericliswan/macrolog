@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -176,3 +177,17 @@ def target_for(conn, day: str) -> sqlite3.Row:
 
 def get_rev(conn) -> int:
     return conn.execute("SELECT value FROM meta WHERE key = 'rev'").fetchone()[0]
+
+
+def backup(conn, folder: Path, keep: int = 14) -> Path | None:
+    """§9: VACUUM INTO a dated snapshot if the newest one is over 24 h old (a file copy of a live WAL DB can be torn)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    files = sorted(folder.glob("macrolog-*.db"))
+    if files and time.time() - files[-1].stat().st_mtime < 86400:
+        return None
+    dest = folder / f"macrolog-{date.today().isoformat()}.db"
+    dest.unlink(missing_ok=True)  # VACUUM INTO refuses to overwrite
+    conn.execute("VACUUM INTO ?", (str(dest),))
+    for old in sorted(folder.glob("macrolog-*.db"))[:-keep]:
+        old.unlink()
+    return dest

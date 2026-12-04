@@ -29,3 +29,19 @@ def test_target_for_versions(conn):
     assert db.target_for(conn, "2026-11-01")["calories"] == 3200  # before first row
     assert db.target_for(conn, "2026-12-09")["calories"] == 3200
     assert db.target_for(conn, "2026-12-10")["calories"] == 3400
+
+
+def test_backup_daily_and_pruned(conn, tmp_path):
+    import os
+    folder = tmp_path / "backups"
+    first = db.backup(conn, folder)
+    assert first.exists() and db.backup(conn, folder) is None  # fresh one already there
+    for i in range(20):
+        old = folder / f"macrolog-2020-01-{i + 1:02d}.db"
+        old.write_bytes(b"")
+        os.utime(old, (0, 0))
+    os.utime(first, (0, 0))
+    assert db.backup(conn, folder) == first  # stale again, rewritten
+    left = sorted(p.name for p in folder.glob("*.db"))
+    assert len(left) == 14 and left[-1] == first.name
+    assert db.connect(first).execute("SELECT COUNT(*) FROM settings").fetchone()[0] > 0

@@ -60,6 +60,10 @@ def conn() -> sqlite3.Connection:
     global _conn
     if _conn is None:
         _conn = db.connect()
+        try:
+            db.backup(_conn, config.BACKUP_DIR)
+        except Exception:  # a failed backup must not stop logging
+            logging.getLogger(__name__).exception("backup failed")
     return _conn
 
 
