@@ -179,15 +179,16 @@ def get_rev(conn) -> int:
     return conn.execute("SELECT value FROM meta WHERE key = 'rev'").fetchone()[0]
 
 
-def backup(conn, folder: Path, keep: int = 14) -> Path | None:
-    """§9: VACUUM INTO a dated snapshot if the newest one is over 24 h old (a file copy of a live WAL DB can be torn)."""
+def backup(conn, folder: Path, keep: int = 14, name: str = "macrolog") -> Path | None:
+    """§9: VACUUM INTO a dated snapshot if the newest one is over 24 h old (a file copy of a live WAL DB can be torn).
+    `name` is the DB's stem, so a demo DB in the same folder doesn't take the real one's daily slot."""
     folder.mkdir(parents=True, exist_ok=True)
-    files = sorted(folder.glob("macrolog-*.db"))
+    files = sorted(folder.glob(f"{name}-*.db"))
     if files and time.time() - files[-1].stat().st_mtime < 86400:
         return None
-    dest = folder / f"macrolog-{date.today().isoformat()}.db"
+    dest = folder / f"{name}-{date.today().isoformat()}.db"
     dest.unlink(missing_ok=True)  # VACUUM INTO refuses to overwrite
     conn.execute("VACUUM INTO ?", (str(dest),))
-    for old in sorted(folder.glob("macrolog-*.db"))[:-keep]:
+    for old in sorted(folder.glob(f"{name}-*.db"))[:-keep]:
         old.unlink()
     return dest

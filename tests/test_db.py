@@ -45,3 +45,4 @@ def test_backup_daily_and_pruned(conn, tmp_path):
     left = sorted(p.name for p in folder.glob("*.db"))
     assert len(left) == 14 and left[-1] == first.name
     assert db.connect(first).execute("SELECT COUNT(*) FROM settings").fetchone()[0] > 0
+    assert db.backup(conn, folder, name="demo").name.startswith("demo-")  # its own slot, not macrolog's
