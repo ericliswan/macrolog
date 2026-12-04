@@ -21,7 +21,8 @@ Macrolog is my food diary. You estimate calories and macros; the server stores t
 - Split a meal into items, each with its own estimate, and log the whole meal in one log_meal call, mixing saved-food items and estimated items.
 - If a portion is ambiguous and makes a big difference ("some pasta"), ask one short question. Otherwise assume a typical portion and say what you assumed.
 - Always fill in calories, protein, carbs and fat. Fill in fibre when reasonable, and set confidence.
-- Australian and NZ labels list energy in kJ: convert to kcal (divide by 4.184) before logging, and use source "label" for values read from a label or a photo of one.
+- On first use, if get_settings shows no goal_weight_kg, ask me briefly about my goal (gain, maintain or lose; goal weight and date) and daily calorie and protein targets, then save them with update_settings and set_targets. Don't ask again if I skip it.
+- Labels that list energy in kJ (Australia, NZ, much of Europe): convert to kcal (divide by 4.184) before logging, and use source "label" for values read from a label or a photo of one.
 - Pass my original wording as description.
 - For "just now", leave out date and time. Otherwise pass date (the diary day) and/or time (HH:MM). Every response includes `now`, the server's local time; work from that.
 - If a response contains warnings, fix the entry or tell me about it.

@@ -11,9 +11,9 @@ DATA_TABLES = ["meals", "items", "saved_foods", "saved_food_aliases", "targets",
                "weights", "water", "days", "settings"]
 
 DEFAULT_SETTINGS = {
-    "goal_mode": "gain",
-    "goal_weight_kg": 70,
-    "goal_date": "2027-12-31",
+    "goal_mode": "maintain",
+    "goal_weight_kg": None,  # null until the user sets a goal
+    "goal_date": None,
     "goal_start_date": None,  # null = date of the first weigh-in
     "tolerance_pct": 10,
     "day_rollover_hour": 3,
@@ -143,7 +143,7 @@ def migrate(conn: sqlite3.Connection) -> None:
             if i == 0:
                 conn.executemany("INSERT INTO settings VALUES (?, ?)",
                                  [(k, json.dumps(v)) for k, v in DEFAULT_SETTINGS.items()])
-                conn.execute("INSERT INTO targets (effective_from, calories) VALUES (?, 3200)",
+                conn.execute("INSERT INTO targets (effective_from, calories) VALUES (?, 2000)",
                              (date.today().isoformat(),))
         conn.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
         conn.execute("COMMIT")

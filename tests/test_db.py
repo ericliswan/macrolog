@@ -1,14 +1,16 @@
 from macrolog import db
 
 
-def test_migrate_defaults_and_pragmas(conn, tmp_path):
+def test_migrate_defaults_and_pragmas(tmp_path):
+    conn = db.connect(tmp_path / "test.db")
     assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS)
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
-    assert db.get_settings(conn)["goal_mode"] == "gain"
-    assert conn.execute("SELECT calories FROM targets").fetchone()[0] == 3200
+    assert db.get_settings(conn)["goal_mode"] == "maintain" and db.get_settings(conn)["goal_weight_kg"] is None
+    assert conn.execute("SELECT calories FROM targets").fetchone()[0] == 2000
     db.connect(tmp_path / "test.db").close()  # second open is a no-op
     assert conn.execute("SELECT count(*) FROM targets").fetchone()[0] == 1
+    conn.close()
 
 
 def test_rev_bumps_and_cascade(conn):

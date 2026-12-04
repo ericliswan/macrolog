@@ -168,8 +168,9 @@ function renderStats(r) {
                     w.weekly_change_kg != null ? `${kg(w.weekly_change_kg, 2)}/week (last 21 days)` : "need 2+ weigh-ins"));
     const proj = w.projected_goal_date ? `on track for ${dayFmt(w.projected_goal_date, { day: "numeric", month: "short", year: "numeric" })}`
                                        : "not reached at the current rate";
-    cards.push(card("To goal", kg(w.kg_to_goal),
-                    (w.required_kg_per_week != null ? `needs ${kg(w.required_kg_per_week, 2)}/week · ` : "") + proj));
+    cards.push(w.kg_to_goal != null
+      ? card("To goal", kg(w.kg_to_goal), (w.required_kg_per_week != null ? `needs ${kg(w.required_kg_per_week, 2)}/week · ` : "") + proj)
+      : card("To goal", "–", "set a goal weight in Settings"));
   } else {
     cards.push(card("Trend weight", "–", "log a weigh-in in Settings"));
   }

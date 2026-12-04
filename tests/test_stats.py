@@ -43,6 +43,15 @@ def test_maintenance_worked_example():
     assert m["suggested_target"] == pytest.approx(2780 + 0.84 * 1100, abs=15)  # ≈ 3,700
 
 
+def test_weight_without_a_goal():
+    conn = db.connect(":memory:")  # a new database has no goal weight or date
+    conn.execute("INSERT INTO weights (measured_on, kg) VALUES (?, 60), (?, 61)", (day(7), day(0)))
+    wt = stats.weight(conn, day(0), db.get_settings(conn))
+    assert wt["trend_kg"] == 61 and "weekly_change_kg" in wt
+    assert not {"kg_to_goal", "projected_goal_date", "required_kg_per_week"} & wt.keys()
+    assert stats.weight_chart(conn, day(7), day(0))["pace"] == {}
+
+
 def test_maintenance_needs_enough_data():
     conn = db.connect(":memory:")
     for n in range(1, 14):  # only 13 counted days

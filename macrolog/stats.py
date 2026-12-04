@@ -55,14 +55,16 @@ def weight(conn, today: str, settings: dict) -> dict:
     out["last"] = dict(last)
     trend = series.get(today, last["kg"])  # no weigh-in this week: fall back to the last one
     out["trend_kg"] = trend
-    goal = settings["goal_weight_kg"]
-    out["kg_to_goal"] = goal - trend
     slope = _slope(series)
     if slope is not None:
         out["weekly_change_kg"] = slope * 7
-        if slope and (goal - trend) / slope > 0:
-            out["projected_goal_date"] = (d + timedelta(days=round((goal - trend) / slope))).isoformat()
-    days_to_goal = (date.fromisoformat(settings["goal_date"]) - d).days
+    goal = settings["goal_weight_kg"]
+    if goal is None:
+        return out
+    out["kg_to_goal"] = goal - trend
+    if slope and (goal - trend) / slope > 0:
+        out["projected_goal_date"] = (d + timedelta(days=round((goal - trend) / slope))).isoformat()
+    days_to_goal = (date.fromisoformat(settings["goal_date"]) - d).days if settings["goal_date"] else 0
     if days_to_goal > 0:
         out["required_kg_per_week"] = (goal - trend) / (days_to_goal / 7)
     return out
@@ -128,7 +130,7 @@ def weight_chart(conn, start: str, end: str) -> dict:
     # the pace line starts at the trend weight on goal_start_date, or the first weigh-in on/after it
     first = conn.execute("SELECT measured_on, kg FROM weights WHERE measured_on >= ? ORDER BY measured_on LIMIT 1",
                          (settings["goal_start_date"] or "",)).fetchone()
-    if first is None:
+    if first is None or goal is None or goal_date is None:
         return out
     d0 = settings["goal_start_date"] or first[0]
     kg0 = trend_weight(conn, d0)
