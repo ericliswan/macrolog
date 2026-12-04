@@ -388,7 +388,9 @@ def get_day(date: str | None = None) -> str:
     b = budget.get_budget(conn(), date and timeutil.parse_date(date).isoformat())
     ids = [r[0] for r in conn().execute("SELECT id FROM meals WHERE log_date = ? ORDER BY eaten_at", (b["date"],))]
     meals = [_meal(i) for i in ids]
-    return {"date": b["date"], "meals": meals, "totals": _totals([m["totals"] for m in meals]), "budget": b}
+    day = conn().execute("SELECT excluded, note FROM days WHERE log_date = ?", (b["date"],)).fetchone()
+    return {"date": b["date"], "meals": meals, "totals": _totals([m["totals"] for m in meals]),
+            "excluded": bool(day and day["excluded"]), "day_note": day and day["note"], "budget": b}
 
 
 @tool(read_only_hint=True)

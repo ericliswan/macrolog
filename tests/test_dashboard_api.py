@@ -55,6 +55,7 @@ def test_mark_day_and_delete(client):
                                  description="toast"))["meal"]
     r = client.post(f"/api/days/{meal['log_date']}", json={"excluded": True}, headers=ORIGIN)
     assert r.json()["day"]["excluded"] == 1
+    assert client.get(f"/api/day?date={meal['log_date']}").json()["excluded"] is True
     r = client.request("DELETE", f"/api/items/{meal['items'][0]['id']}", headers=ORIGIN | {"content-type": "application/json"})
     assert r.json()["deleted_meal"] == meal["id"]
     assert client.request("DELETE", "/api/meals/999", headers=ORIGIN | {"content-type": "application/json"}).status_code == 400
