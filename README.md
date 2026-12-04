@@ -45,7 +45,18 @@ Set these environment variables in an `"env": {}` block next to `"command"`:
 
 The MCP server runs the dashboard itself, so the dashboard is up whenever the Claude app is open. When the app is closed, run `macrolog-dash` to start the dashboard on its own. It only accepts connections from `127.0.0.1` and `localhost`.
 
-To use it as an app, open the dashboard in Chrome or Edge and choose "Install" in the address bar. On a Mac you can also use Safari's File → Add to Dock.
+## Mac app
+
+To open the dashboard in its own window, without needing the Claude app or a browser:
+
+```bash
+pip install -e ".[app]"
+sh scripts/make_app.sh            # builds ~/Applications/Macrolog.app
+```
+
+Open Macrolog from Launchpad or Spotlight, or drag it to the Dock. The app runs its own copy of the dashboard on a free port and uses the same database as Claude, so both stay in sync. Closing the window quits the app. `macrolog-app` starts it from a terminal.
+
+The app is a small launcher for this folder's `.venv`. If you move the folder or recreate the venv, run `make_app.sh` again. On other systems, use Chrome or Edge instead: open the dashboard and choose "Install" in the address bar.
 
 ## Backups and export
 
