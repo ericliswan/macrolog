@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Macrolog</title>
 <link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#121211">
 </head>
 <body>
 <header>
@@ -53,6 +56,24 @@
       <label class="toggle"><input type="checkbox" id="excluded"> Exclude this day from stats (incomplete log)</label>
     </div>
     <div id="meals"></div>
+    <details id="add">
+      <summary>Add food</summary>
+      <form id="add-form" class="grid">
+        <label>Saved food <select name="saved_food"><option value="">Enter manually</option></select></label>
+        <label class="saved">Servings <input name="servings" type="number" step="any" min="0.01" value="1"></label>
+        <label class="manual">Name <input name="name" required></label>
+        <label class="manual">Quantity <input name="quantity"></label>
+        <label class="manual"><span class="unit-label">kcal</span> <input name="calories" type="number" min="0" step="any" required></label>
+        <label class="manual">Protein g <input name="protein_g" type="number" min="0" step="any" required></label>
+        <label class="manual">Carbs g <input name="carbs_g" type="number" min="0" step="any" required></label>
+        <label class="manual">Fat g <input name="fat_g" type="number" min="0" step="any" required></label>
+        <label>Add to <select name="target"><option value="new">New meal</option></select></label>
+        <label>Meal type <select name="meal_type"><option value="">Auto</option>
+          <option>breakfast</option><option>lunch</option><option>dinner</option><option>snack</option></select></label>
+        <button>Add</button>
+        <p class="msg muted"></p>
+      </form>
+    </details>
   </section>
 
   <section class="card trends">
@@ -147,6 +168,13 @@
     <button>Save</button>
     <p class="msg muted"></p>
   </form>
+
+  <div class="grid">
+    <h3>Export (CSV)</h3>
+    <a href="/api/export.csv?table=items" download>Meals and items</a>
+    <a href="/api/export.csv?table=weights" download>Weights</a>
+    <a href="/api/export.csv?table=targets" download>Targets</a>
+  </div>
 </dialog>
 
 <script src="vendor/chart.umd.min.js"></script>

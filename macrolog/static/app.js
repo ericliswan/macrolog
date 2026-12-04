@@ -1,6 +1,6 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
-const state = { date: null, today: null, days: "30", rev: null, settings: null, lastLoad: 0, charts: {} };
+const state = { editing: null, day: null, items: {}, date: null, today: null, days: "30", rev: null, settings: null, lastLoad: 0, charts: {} };
 const C = { text2: "#c3c2b7", muted: "#8f8e86", line: "#2e2e2b", surface: "#1a1a19", blue: "#3987e5",
             good: "#0ca30c", warn: "#fab219", today: "#6b6a64", band: "rgba(195,194,183,.15)",
             s2: "#d95926", s3: "#199e70", s4: "#c98500" };
@@ -45,6 +45,7 @@ async function load() {
     state.settings = settings.settings;
     state.today = range.end;
     state.lastLoad = Date.now();
+    state.day = day;
     renderHeader(day);
     renderBudget(day.budget);
     renderMeals(day);
@@ -122,6 +123,11 @@ function renderBudget(b) {
 
 function renderMeals(day) {
   $("#excluded").checked = day.excluded;
+  $("#add-form").elements.target.innerHTML = `<option value="new">New meal</option>` +
+    day.meals.map((m) => `<option value="${m.id}">${esc(m.eaten_at.slice(11, 16))} ${esc(m.description)}</option>`).join("");
+  document.querySelectorAll(".unit-label").forEach((el) => (el.textContent = unit()));
+  if (state.editing) return;  // don't wipe an open edit form on a background refresh
+  state.items = Object.fromEntries(day.meals.flatMap((m) => m.items).map((it) => [it.id, it]));
   const u = unit();
   const tags = (it) => [
     it.confidence === "low" ? `<span class="tag low" title="Low-confidence estimate">≈ low confidence</span>` : "",
@@ -140,7 +146,7 @@ function renderMeals(day) {
         <span>${esc(it.name)}${it.quantity ? ` <span class="muted">${esc(it.quantity)}</span>` : ""}${tags(it)}</span>
         <span>${fmt(E(it.calories))}</span>
         <span class="macros">P ${fmt(it.protein_g)} · C ${fmt(it.carbs_g)} · F ${fmt(it.fat_g)}</span>
-        ${del("items", it.id)}</li>`).join("")}</ul></div>`).join("");
+        <button class="edit" data-id="${it.id}">Edit</button>${del("items", it.id)}</li>`).join("")}</ul></div>`).join("");
   }).join("");
   $("#meals").innerHTML = html || `<p class="muted">Nothing logged.</p>`;
 }
@@ -322,7 +328,7 @@ function renderHeatmap(rows) {
 }
 
 // ---- interactions
-function go(date) { state.date = !date || date >= state.today ? null : date; load(); }
+function go(date) { state.editing = null; state.date = !date || date >= state.today ? null : date; load(); }
 $("#prev").onclick = () => go(addDays($("#date").value, -1));
 $("#next").onclick = () => go(addDays($("#date").value, 1));
 $("#today").onclick = () => go(null);
@@ -346,7 +352,41 @@ function armed(btn) {  // first click arms the button for 3 s, the second click 
   return false;
 }
 
+const kcalIn = (v) => (unit() === "kJ" ? v / 4.184 : v);  // inputs are in the display unit, storage is kcal
+const r1 = (n) => Math.round(n * 10) / 10;
+
+function editItem(li, it) {
+  state.editing = it.id;
+  const num = (name, v, label) =>
+    `<label>${label} <input name="${name}" type="number" min="0" step="any" value="${v}"></label>`;
+  li.innerHTML = `<form class="item-edit" data-id="${it.id}">
+    <input name="name" value="${esc(it.name)}" aria-label="Name" required>
+    <input name="quantity" value="${esc(it.quantity)}" aria-label="Quantity" placeholder="quantity">
+    ${num("calories", Math.round(E(it.calories)), unit())}${num("protein_g", r1(it.protein_g), "P")}
+    ${num("carbs_g", r1(it.carbs_g), "C")}${num("fat_g", r1(it.fat_g), "F")}
+    <button>Save</button><button type="button" class="cancel">Cancel</button></form>`;
+  li.querySelector("input").focus();
+}
+
+$("#meals").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target, body = {};
+  for (const el of f.elements) {  // send only what changed, so untouched values keep their precision
+    if (!el.name || el.value === el.defaultValue) continue;
+    body[el.name] = el.type === "number" ? Number(el.value) : el.value;
+  }
+  if ("calories" in body) body.calories = kcalIn(body.calories);
+  try {
+    if (Object.keys(body).length) await api(`/api/items/${f.dataset.id}`, "PATCH", body);
+    state.editing = null;
+    load();
+  } catch (err) { showError(err); }
+};
+
 $("#meals").onclick = async (e) => {
+  const ed = e.target.closest(".edit");
+  if (ed) return editItem(ed.closest("li"), state.items[ed.dataset.id]);
+  if (e.target.closest(".cancel")) { state.editing = null; return renderMeals(state.day); }
   const btn = e.target.closest(".del");
   if (!btn || !armed(btn)) return;
   try { await api(`/api/${btn.dataset.kind}/${btn.dataset.id}`, "DELETE"); load(); } catch (err) { showError(err); }
@@ -373,7 +413,7 @@ $("#heatmap").onclick = (e) => {
 const formBody = (form) => {
   const out = {};
   for (const el of form.elements) {
-    if (!el.name || el.value === "") continue;
+    if (!el.name || el.value === "" || el.disabled) continue;
     out[el.name] = el.type === "number" ? Number(el.value) : el.value;
   }
   return out;
@@ -395,7 +435,6 @@ $("#open-settings").onclick = async () => {
     const tf = $("#targets-form");
     tf.reset();
     fill(tf, { ...s.targets, calories: Math.round(E(s.targets.calories)), effective_from: state.today });
-    document.querySelector(".unit-label").textContent = unit();
     $("#weight-form").elements.date.value = state.today;
     macroHint();
     $("#settings").showModal();
@@ -419,6 +458,40 @@ submit($("#targets-form"), async (body) => {
   return `Saved, starting ${body.effective_from || "today"}`;
 });
 submit($("#settings-form"), async (body) => { await api("/api/settings", "PUT", body); return "Saved"; });
+
+// ---- add food: quick-add a saved food, or enter an item by hand
+const addForm = $("#add-form");
+function addMode() {
+  const saved = !!addForm.elements.saved_food.value;
+  addForm.querySelectorAll(".manual").forEach((l) => { l.hidden = saved; l.querySelector("input").disabled = saved; });
+  addForm.querySelectorAll(".saved").forEach((l) => { l.hidden = !saved; l.querySelector("input").disabled = !saved; });
+  addForm.elements.meal_type.disabled = addForm.elements.target.value !== "new";
+}
+addForm.onchange = addMode;
+addMode();
+$("#add").ontoggle = async (e) => {
+  if (!e.target.open) return;
+  try {
+    const { saved_foods } = await api("/api/saved-foods");
+    const sel = addForm.elements.saved_food, was = sel.value;
+    sel.innerHTML = `<option value="">Enter manually</option>` + saved_foods.map((f) =>
+      `<option value="${esc(f.name)}">${esc(f.name)} (${esc(f.serving)}, ${fmt(E(f.calories))} ${unit()})</option>`).join("");
+    sel.value = was;
+    addMode();
+  } catch (err) { showError(err); }
+};
+submit(addForm, async (b) => {
+  const item = b.saved_food ? { saved_food: b.saved_food, servings: b.servings ?? 1 }
+    : { name: b.name, quantity: b.quantity, calories: kcalIn(b.calories), protein_g: b.protein_g,
+        carbs_g: b.carbs_g, fat_g: b.fat_g, source: "manual" };
+  const r = b.target !== "new"
+    ? await api(`/api/meals/${b.target}/items`, "POST", { items: [item] })
+    : await api("/api/meals", "POST", { items: [item], description: b.saved_food || b.name,
+                                        meal_type: b.meal_type, date: state.date ?? undefined });
+  if (r.warnings) return r.warnings.join(" ");
+  addForm.querySelectorAll(".manual input").forEach((el) => (el.value = ""));
+  return `Added ${b.saved_food || b.name} to ${r.meal.description}`;
+});
 
 // ---- polling: refetch when the data changes, and at least once a minute (pace moves with the clock)
 async function poll() {
