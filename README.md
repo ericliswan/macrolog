@@ -3,16 +3,16 @@
 A food diary that lives in the Claude desktop app. You tell Claude what you ate. Claude estimates the calories and macros, and an MCP server stores them in a local SQLite file and keeps the totals. A dashboard shows today's budget, your meals, trend charts and weight. Everything stays on your computer. The full design is in [SPEC.md](SPEC.md).
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.png">
-  <img alt="Macrolog dashboard: today's calories left with a progress ring, macro bars, the weekly budget, today's meals and a six-month record" src="docs/screenshots/dashboard-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ericliswan/macrolog/main/docs/screenshots/dashboard-dark.png">
+  <img alt="Macrolog dashboard: today's calories left with a progress ring, macro bars, the weekly budget, today's meals and a six-month record" src="https://raw.githubusercontent.com/ericliswan/macrolog/main/docs/screenshots/dashboard-light.png">
 </picture>
 
 <details>
 <summary>Trends: averages, calorie and protein charts, macro split, body weight, meal types and top foods</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/trends-dark.png">
-  <img alt="Macrolog trends: stat tiles, calories per day, protein per day, calories from each macro, body weight, calories by meal type and top foods" src="docs/screenshots/trends-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ericliswan/macrolog/main/docs/screenshots/trends-dark.png">
+  <img alt="Macrolog trends: stat tiles, calories per day, protein per day, calories from each macro, body weight, calories by meal type and top foods" src="https://raw.githubusercontent.com/ericliswan/macrolog/main/docs/screenshots/trends-light.png">
 </picture>
 </details>
 
