@@ -76,7 +76,8 @@ def test_bad_date_is_clear_error():
 
 def test_stdio_end_to_end(tmp_path):
     exe = Path(sys.executable).parent / "macrolog-mcp"
-    params = StdioServerParameters(command=str(exe), env={**os.environ, "MACROLOG_DB": str(tmp_path / "e2e.db")})
+    params = StdioServerParameters(command=str(exe), env={**os.environ, "MACROLOG_DB": str(tmp_path / "e2e.db"),
+                                                                "MACROLOG_DASHBOARD": "0"})
 
     async def run():
         async with Client(params) as c:

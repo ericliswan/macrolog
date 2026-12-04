@@ -92,8 +92,9 @@ def summary(conn, start: str, end: str, at=None) -> dict:
     counted = counted_days(conn, start, end, today)
     rows, hits = [], 0
     for day in _days(date.fromisoformat(start), date.fromisoformat(end)):
-        target = db.target_for(conn, day)["calories"]
-        row = {"date": day, "target": target}
+        tgt = db.target_for(conn, day)
+        target = tgt["calories"]
+        row = {"date": day, "target": target, "protein_target": tgt["protein_g"]}
         if day in eaten:
             st = budget.status(eaten[day]["calories"], target, settings["tolerance_pct"])
             row |= {"calories": eaten[day]["calories"], "protein_g": eaten[day]["protein_g"], "status": st,
@@ -112,3 +113,15 @@ def summary(conn, start: str, end: str, at=None) -> dict:
            "hit_rate": hits / n if n else None,
            "maintenance": maintenance(conn, today, settings, wt), "weight": wt}
     return out
+
+
+def streak(conn, today: str) -> int:
+    """Consecutive days with at least one meal, ending today (or yesterday while today is still empty)."""
+    days = {r[0] for r in conn.execute("SELECT DISTINCT log_date FROM meals WHERE log_date <= ?", (today,))}
+    d = date.fromisoformat(today)
+    if today not in days:
+        d -= timedelta(days=1)
+    n = 0
+    while d.isoformat() in days:
+        n, d = n + 1, d - timedelta(days=1)
+    return n

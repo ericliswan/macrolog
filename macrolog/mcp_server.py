@@ -4,15 +4,16 @@ import json
 import logging
 import sqlite3
 import sys
+import threading
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, validate_call
 
-from . import budget, db, stats, timeutil
+from . import budget, config, db, stats, timeutil
 
 INSTRUCTIONS = """\
 Macrolog is my food diary. You estimate calories and macros; the server stores them and does the maths.
@@ -30,6 +31,7 @@ Macrolog is my food diary. You estimate calories and macros; the server stores t
 
 mcp = MCPServer("macrolog", instructions=INSTRUCTIONS)
 _conn: sqlite3.Connection | None = None
+_lock = threading.RLock()  # one shared connection; the in-process dashboard calls tools from other threads
 
 MealType = Literal["breakfast", "lunch", "dinner", "snack"]
 NonNeg = Annotated[float | None, Field(ge=0)]
@@ -72,13 +74,17 @@ def compact(v, key=None):
 
 
 def tool(**hints):
-    """Register a tool: compact JSON out, `now` added, anticipated errors shown to Claude."""
+    """Register a tool: compact JSON out, `now` added, anticipated errors shown to Claude.
+    Arguments are validated here too, so direct callers (the dashboard) get the same checks as MCP."""
     def deco(fn):
+        checked = validate_call(fn)
+
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
             try:
-                result = fn(*args, **kwargs)
-            except (ValueError, sqlite3.IntegrityError) as e:
+                with _lock:
+                    result = checked(*args, **kwargs)
+            except (ValueError, sqlite3.IntegrityError) as e:  # pydantic's ValidationError is a ValueError
                 raise ToolError(str(e)) from e
             return json.dumps(compact({"now": timeutil.now().isoformat(timespec="seconds"), **result}),
                               separators=(",", ":"))
@@ -496,6 +502,9 @@ def mark_day(date: str, excluded: bool | None = None, note: str | None = None) -
 def main():
     logging.basicConfig(stream=sys.stderr, level=logging.INFO)  # stdout belongs to MCP
     conn()
+    if config.DASHBOARD:
+        from . import dashboard
+        dashboard.start_in_background()
     mcp.run()
 
 

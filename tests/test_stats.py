@@ -67,3 +67,14 @@ def test_summary_counts_and_hit_rate():
     assert r["averages"]["calories"] == 2550
     assert [x.get("status") for x in r["days"]] == [None, "on target", "under", "over", None]
     assert r["days"][3]["excluded"] and r["days"][4]["in_progress"]
+
+
+def test_streak():
+    conn = db.connect(":memory:")
+    assert stats.streak(conn, day(0)) == 0
+    for n in (1, 2, 3, 5):
+        add_meal(conn, day(n), 500)
+    assert stats.streak(conn, day(0)) == 3  # empty today doesn't break it
+    add_meal(conn, day(0), 500)
+    assert stats.streak(conn, day(0)) == 4
+    assert stats.streak(conn, day(-2)) == 0  # a full empty day breaks it

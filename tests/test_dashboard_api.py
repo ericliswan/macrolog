@@ -1,0 +1,60 @@
+import pytest
+from starlette.testclient import TestClient
+
+from macrolog import dashboard
+from macrolog import mcp_server as s
+from macrolog.mcp_server import Item
+
+ORIGIN = {"origin": "http://127.0.0.1:8765"}
+
+
+@pytest.fixture
+def client(conn, monkeypatch):
+    monkeypatch.setattr(s, "_conn", conn)
+    return TestClient(dashboard.create_app(8765), base_url="http://127.0.0.1:8765")
+
+
+def test_host_allowlist(client):
+    assert client.get("/api/rev").status_code == 200
+    assert client.get("/api/rev", headers={"host": "localhost:8765"}).status_code == 200
+    assert client.get("/api/rev", headers={"host": "evil.example:8765"}).status_code == 403
+    assert client.get("/api/rev", headers={"host": "127.0.0.1:9999"}).status_code == 403
+
+
+def test_writes_need_json_and_origin(client):
+    body = {"calories": 3300}
+    assert client.post("/api/targets", json=body).status_code == 403  # no Origin
+    assert client.post("/api/targets", json=body, headers={"origin": "http://evil.example"}).status_code == 403
+    assert client.post("/api/targets", content="calories=3300", headers=ORIGIN | {
+        "content-type": "application/x-www-form-urlencoded"}).status_code == 415
+    r = client.post("/api/targets", json=body, headers=ORIGIN)
+    assert r.status_code == 200 and r.json()["targets"]["calories"] == 3300
+    assert "access-control-allow-origin" not in r.headers
+
+
+def test_reads_and_validation(client):
+    rev = client.get("/api/rev").json()["rev"]
+    meal = s.log_meal(items=[Item(name="toast", calories=200, protein_g=6, carbs_g=30, fat_g=5)], description="toast")
+    assert client.get("/api/rev").json()["rev"] > rev
+    day = client.get("/api/day").json()
+    assert day["totals"]["calories"] == 200 and day["streak"] == 1
+    assert client.get("/api/budget").json()["daily"]["eaten"] == 200
+    assert client.get("/api/range?days=all").json()["days"][-1]["calories"] == 200
+    assert client.get("/api/range?days=7").json()["days"][-1]["in_progress"]
+    assert client.get("/api/day?date=nope").status_code == 400
+    r = client.post("/api/weights", json={"kg": -3}, headers=ORIGIN)
+    assert r.status_code == 400 and "greater than" in r.json()["error"]
+    assert client.post("/api/weights", json=[1], headers=ORIGIN).status_code == 400
+    r = client.put("/api/settings", json={"goal_mode": "lose", "bogus": 1}, headers=ORIGIN)
+    assert r.status_code == 400
+
+
+def test_mark_day_and_delete(client):
+    import json
+    meal = json.loads(s.log_meal(items=[Item(name="toast", calories=200, protein_g=6, carbs_g=30, fat_g=5)],
+                                 description="toast"))["meal"]
+    r = client.post(f"/api/days/{meal['log_date']}", json={"excluded": True}, headers=ORIGIN)
+    assert r.json()["day"]["excluded"] == 1
+    r = client.request("DELETE", f"/api/items/{meal['items'][0]['id']}", headers=ORIGIN | {"content-type": "application/json"})
+    assert r.json()["deleted_meal"] == meal["id"]
+    assert client.request("DELETE", "/api/meals/999", headers=ORIGIN | {"content-type": "application/json"}).status_code == 400
