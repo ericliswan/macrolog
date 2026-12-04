@@ -8,6 +8,9 @@ def test_migrate_defaults_and_pragmas(tmp_path):
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert db.get_settings(conn)["goal_mode"] == "maintain" and db.get_settings(conn)["goal_weight_kg"] is None
     assert conn.execute("SELECT calories FROM targets").fetchone()[0] == 2000
+    assert db.get_settings(conn)["setup_done"] is False
+    conn.execute("DELETE FROM settings WHERE key = 'setup_done'")  # a database from before first-run setup
+    assert db.get_settings(conn)["setup_done"] is True
     db.connect(tmp_path / "test.db").close()  # second open is a no-op
     assert conn.execute("SELECT count(*) FROM targets").fetchone()[0] == 1
     conn.close()

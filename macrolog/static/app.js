@@ -43,6 +43,11 @@ async function load() {
     const span = `?start=${range.start}&end=${range.end}`;
     const [weights, foods] = await Promise.all([api(`/api/weights${span}`), api(`/api/top-foods${span}`)]);
     state.settings = settings.settings;
+    if (state.settings.setup_done === false && !state.welcomed) {  // first launch: ask for goal and targets once
+      state.welcomed = true;
+      $("#welcome").hidden = false;
+      $("#open-settings").click();
+    }
     state.today = range.end;
     state.lastLoad = Date.now();
     state.day = day;
@@ -427,6 +432,12 @@ function macroHint() {
   $("#macro-hint").textContent = kcal ? `Macros add up to ${fmt(E(kcal))} ${unit()} (4P + 4C + 9F)` : "";
 }
 $("#targets-form").oninput = macroHint;
+
+$("#settings").addEventListener("close", () => {
+  if ($("#welcome").hidden) return;
+  $("#welcome").hidden = true;
+  api("/api/settings", "PUT", { setup_done: true }).catch(showError);
+});
 
 $("#open-settings").onclick = async () => {
   try {

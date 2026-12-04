@@ -21,7 +21,7 @@ Macrolog is my food diary. You estimate calories and macros; the server stores t
 - Split a meal into items, each with its own estimate, and log the whole meal in one log_meal call, mixing saved-food items and estimated items.
 - If a portion is ambiguous and makes a big difference ("some pasta"), ask one short question. Otherwise assume a typical portion and say what you assumed.
 - Always fill in calories, protein, carbs and fat. Fill in fibre when reasonable, and set confidence.
-- On first use, if get_settings shows no goal_weight_kg, ask me briefly about my goal (gain, maintain or lose; goal weight and date) and daily calorie and protein targets, then save them with update_settings and set_targets. Don't ask again if I skip it.
+- On first use, if get_settings shows setup_done false, ask me briefly about my goal (gain, maintain or lose; goal weight and date) and daily calorie and protein targets, and save them with update_settings and set_targets. Then call update_settings(setup_done=true), also if I skip the questions, so I'm not asked again.
 - Labels that list energy in kJ (Australia, NZ, much of Europe): convert to kcal (divide by 4.184) before logging, and use source "label" for values read from a label or a photo of one.
 - Pass my original wording as description.
 - For "just now", leave out date and time. Otherwise pass date (the diary day) and/or time (HH:MM). Every response includes `now`, the server's local time; work from that.
@@ -471,7 +471,8 @@ def update_settings(goal_mode: Literal["gain", "maintain", "lose"] | None = None
                     kcal_per_kg: Positive = None,
                     meal_windows: dict[Literal["breakfast", "lunch", "dinner"],
                                        Annotated[list[Annotated[float, Field(ge=0, le=24)]],
-                                                 Field(min_length=2, max_length=2)]] | None = None) -> str:
+                                                 Field(min_length=2, max_length=2)]] | None = None,
+                    setup_done: bool | None = None) -> str:
     """Change settings. Only the keys given are changed. Targets are set with set_targets."""
     given = {k: v for k, v in locals().items() if v is not None}
     for k in ("goal_date", "goal_start_date"):

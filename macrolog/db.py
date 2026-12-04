@@ -23,6 +23,7 @@ DEFAULT_SETTINGS = {
     "energy_unit": "kcal",
     "kcal_per_kg": 7700,
     "meal_windows": {"breakfast": [4, 11], "lunch": [11, 16], "dinner": [16, 22]},
+    "setup_done": True,  # databases from before first-run setup count as set up; new ones are seeded False
 }
 
 SCHEMA_V1 = """
@@ -142,7 +143,7 @@ def migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(stmt)
             if i == 0:
                 conn.executemany("INSERT INTO settings VALUES (?, ?)",
-                                 [(k, json.dumps(v)) for k, v in DEFAULT_SETTINGS.items()])
+                                 [(k, json.dumps(v)) for k, v in {**DEFAULT_SETTINGS, "setup_done": False}.items()])
                 conn.execute("INSERT INTO targets (effective_from, calories) VALUES (?, 2000)",
                              (date.today().isoformat(),))
         conn.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")

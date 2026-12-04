@@ -172,6 +172,7 @@ def test_mark_day_and_update_settings():
     r = call(s.update_settings, goal_mode="maintain", eating_end="23:30", meal_windows={"lunch": [11, 15]})
     assert r["settings"]["goal_mode"] == "maintain" and r["settings"]["eating_end"] == "23:30"
     assert r["settings"]["meal_windows"] == {"breakfast": [4, 11], "lunch": [11, 15], "dinner": [16, 22]}
+    assert call(s.update_settings, setup_done=True)["settings"]["setup_done"] is True
     with pytest.raises(ToolError, match="eating_start"):
         s.update_settings(eating_end="06:00")
     with pytest.raises(ToolError, match="no settings"):

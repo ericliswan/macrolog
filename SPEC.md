@@ -178,6 +178,7 @@ The target for day D is the row with the latest `effective_from` on or before D.
 |---|---|---|
 | goal_mode | `maintain` | `gain` / `maintain` / `lose`; decides what counts as hitting the target (§5.1) |
 | goal_weight_kg | null | no goal line or pace until set |
+| setup_done | false (new databases) | first-run questions; missing in older databases counts as true |
 | goal_date | null | no required pace until set |
 | goal_start_date | date of the first weigh-in | where the required-pace line starts |
 | tolerance_pct | 10 | |
@@ -262,7 +263,7 @@ If today is excluded and it's the last day of the week, `days_left` is 0 and the
 - Split a meal into items, each with its own estimate. Log the whole meal in one `log_meal` call, mixing saved-food items and estimated items.
 - If a portion is ambiguous and makes a big difference to the estimate ("some pasta"), ask one short question. Otherwise assume a typical portion and say what was assumed.
 - Always fill in calories, protein, carbs and fat. Fill in fibre when reasonable, and set `confidence`.
-- On first use, if there's no goal weight, ask once about the goal and targets and save them. Don't ask again if skipped.
+- On first use (setup_done is false), ask once about the goal and targets and save them, then set setup_done, also if skipped. The dashboard instead opens Settings with a welcome note on first launch; closing it sets setup_done.
 - Labels that list energy in kJ (Australia, NZ, much of Europe). Convert to kcal (÷ 4.184) before logging, and use `source: "label"` for values read from a label or a photo of one.
 - Pass my original wording as `description`.
 - For "just now", leave out the date and time. For other times, pass `date` and/or `time`. Every response includes `now` (the server's local time) to work from.
