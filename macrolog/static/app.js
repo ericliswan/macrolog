@@ -1,6 +1,6 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
-const state = { editing: null, day: null, items: {}, date: null, today: null, days: "30", rev: null, settings: null, lastLoad: 0, charts: {} };
+const state = { editing: null, open: new Set(), day: null, items: {}, date: null, today: null, days: "30", rev: null, settings: null, lastLoad: 0, charts: {} };
 // chart colours come from the CSS tokens, so charts follow the light/dark theme
 const C = {};
 const TOKENS = { text2: "text-2", muted: "muted", line: "line", surface: "card", blue: "blue", good: "good", warn: "warn",
@@ -155,23 +155,27 @@ function renderMeals(day) {
     it.source === "label" ? `<span class="tag">label</span>` : "",
   ].join("");
   const del = (kind, id, what) => `<button class="del" data-kind="${kind}" data-id="${id}" title="Delete ${what}">${ICONS.del}<span class="vh">Delete ${what}</span></button>`;
+  const pcf = (n) => `<span>P ${fmt(n.protein_g)}</span> · <span>C ${fmt(n.carbs_g)}</span> · <span>F ${fmt(n.fat_g)}</span>`;  // spans stop a wrap splitting "C" from its value
   const order = ["breakfast", "lunch", "dinner", "snack"];
   const html = order.map((type) => {
     const meals = day.meals.filter((m) => m.meal_type === type);
-    return meals.map((m) => `<div class="meal">
-      <div class="meal-head"><span class="title">${cap(type)}<span class="meta">${esc(m.eaten_at.slice(11, 16))} · ${esc(cap(m.description))}</span></span>
-        <span class="kcal">${withUnit(fmt(E(m.totals.calories)), u)}</span>
+    return meals.map((m) => { const open = state.open.has(m.id), t = m.totals; return `<div class="meal">
+      <div class="meal-head"><button class="title" data-meal="${m.id}" aria-expanded="${open}" aria-controls="meal-${m.id}">${ICONS.chev}
+          <span class="item"><span class="name">${esc(cap(m.description))}${m.items.some((it) => it.confidence === "low") ? `<span class="tag low" title="Has a low-confidence estimate">low confidence</span>` : ""}</span>
+          <span class="detail">${cap(type)} · ${esc(m.eaten_at.slice(11, 16))} · ${pcf(t)}</span></span></button>
+        <span class="kcal">${withUnit(fmt(E(t.calories)), u)}</span>
         <span class="acts">${del("meals", m.id, "meal")}</span></div>
-      <ul class="items">${m.items.map((it) => `<li>
+      <ul class="items" id="meal-${m.id}"${open ? "" : " hidden"}>${m.items.map((it) => `<li>
         <span class="item"><span class="name">${esc(it.name)}${tags(it)}</span>
-          <span class="detail">${it.quantity ? `${esc(it.quantity)} · ` : ""}P ${fmt(it.protein_g)} · C ${fmt(it.carbs_g)} · F ${fmt(it.fat_g)}</span></span>
+          <span class="detail">${it.quantity ? `${esc(it.quantity)} · ` : ""}${pcf(it)}</span></span>
         <span class="kcal">${withUnit(fmt(E(it.calories)), u)}</span>
-        <span class="acts"><button class="edit" data-id="${it.id}" title="Edit">${ICONS.edit}<span class="vh">Edit</span></button>${del("items", it.id, "item")}</span></li>`).join("")}</ul></div>`).join("");
+        <span class="acts"><button class="edit" data-id="${it.id}" title="Edit">${ICONS.edit}<span class="vh">Edit</span></button>${del("items", it.id, "item")}</span></li>`).join("")}</ul></div>`; }).join("");
   }).join("");
   $("#meals").innerHTML = html || `<p class="empty">${day.budget.is_today ? "Nothing logged yet. Tell Claude what you ate, or add it below." : "Nothing logged."}</p>`;
 }
 
 const ICONS = {
+  chev: `<svg class="chev" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   edit: `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="m10.5 3 2.5 2.5L6 12.5l-3.25.75L3.5 10z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
   del: `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4.25 4.25l.6 9h6.3l.6-9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 };
@@ -413,6 +417,13 @@ $("#meals").onsubmit = async (e) => {
 };
 
 $("#meals").onclick = async (e) => {
+  const tg = e.target.closest("[data-meal]");
+  if (tg) {  // show or hide a meal's ingredients; the open set survives re-renders
+    const id = Number(tg.dataset.meal), open = !state.open.delete(id);
+    if (open) state.open.add(id);
+    tg.setAttribute("aria-expanded", open);
+    return void ($(`#meal-${id}`).hidden = !open);
+  }
   const ed = e.target.closest(".edit");
   if (ed) return editItem(ed.closest("li"), state.items[ed.dataset.id]);
   if (e.target.closest(".cancel")) { state.editing = null; return renderMeals(state.day); }

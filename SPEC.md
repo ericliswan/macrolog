@@ -265,7 +265,7 @@ If today is excluded and it's the last day of the week, `days_left` is 0 and the
 - Always fill in calories, protein, carbs and fat. Fill in fibre when reasonable, and set `confidence`.
 - On first use (setup_done is false), ask once about the goal and targets and save them, then set setup_done, also if skipped. The dashboard instead opens Settings with a welcome note on first launch; closing it sets setup_done.
 - Labels that list energy in kJ (Australia, NZ, much of Europe). Convert to kcal (÷ 4.184) before logging, and use `source: "label"` for values read from a label or a photo of one.
-- Pass my original wording as `description`.
+- Set `description` to a short name for the dish ("French toast"), not the ingredients; those are the items.
 - For "just now", leave out the date and time. For other times, pass `date` and/or `time`. Every response includes `now` (the server's local time) to work from.
 - If a response contains `warnings`, fix the entry or tell me about it.
 - After logging or editing, reply briefly: what was logged and its totals, then the budget line. When `goal_mode` is `gain`, don't present going over target as a bad thing.
