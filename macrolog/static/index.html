@@ -62,6 +62,7 @@
         <button data-days="7">7d</button><button data-days="30">30d</button><button data-days="90">90d</button><button data-days="all">All</button>
       </div>
     </div>
+    <div id="stats" class="stats"></div>
     <h3>Calories per day</h3>
     <ul class="legend">
       <li><i class="sw good"></i>Hit</li><li><i class="sw warn"></i>Missed</li><li><i class="sw today"></i>Today (so far)</li>
@@ -69,8 +70,39 @@
     </ul>
     <div class="chart"><canvas id="cal-chart"></canvas></div>
     <h3>Protein per day</h3>
-    <ul class="legend"><li><i class="ln blue"></i>Protein</li><li><i class="sw today"></i>Today (so far)</li><li><i class="ln dash"></i>Target</li></ul>
+    <ul class="legend"><li><i class="ln"></i>Protein</li><li><i class="sw today"></i>Today (so far)</li><li><i class="ln dash"></i>Target</li></ul>
     <div class="chart"><canvas id="protein-chart"></canvas></div>
+    <h3>Calories from each macro</h3>
+    <ul class="legend"><li><i class="sw s1"></i>Protein</li><li><i class="sw s2"></i>Carbs</li><li><i class="sw s3"></i>Fat</li></ul>
+    <div class="chart"><canvas id="split-chart"></canvas></div>
+    <h3>Body weight</h3>
+    <ul class="legend">
+      <li><i class="dot"></i>Weigh-in</li><li><i class="ln"></i>Trend (7-day mean)</li>
+      <li><i class="ln dash"></i>Goal</li><li><i class="ln dash s2"></i>Required pace</li>
+    </ul>
+    <div class="chart"><canvas id="weight-chart"></canvas></div>
+    <div class="pair">
+      <div>
+        <h3>Calories by meal type</h3>
+        <div class="donut"><canvas id="meal-chart"></canvas></div>
+        <ul id="meal-legend" class="legend"></ul>
+      </div>
+      <div>
+        <h3>Top foods</h3>
+        <table id="top-foods"><thead><tr><th>Food</th><th>Times</th><th>Avg</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <h2>Last 6 months</h2>
+      <ul class="legend">
+        <li><i class="sw good"></i>Hit</li><li><i class="sw warn"></i>Missed</li>
+        <li><i class="sw hatch"></i>Excluded</li><li><i class="sw empty"></i>Nothing logged</li>
+      </ul>
+    </div>
+    <div id="heatmap" class="heatmap" role="group" aria-label="Daily results, last 6 months"></div>
   </section>
 </main>
 

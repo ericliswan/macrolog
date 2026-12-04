@@ -2,7 +2,8 @@
 const $ = (s) => document.querySelector(s);
 const state = { date: null, today: null, days: "30", rev: null, settings: null, lastLoad: 0, charts: {} };
 const C = { text2: "#c3c2b7", muted: "#8f8e86", line: "#2e2e2b", surface: "#1a1a19", blue: "#3987e5",
-            good: "#0ca30c", warn: "#fab219", today: "#6b6a64", band: "rgba(195,194,183,.15)" };
+            good: "#0ca30c", warn: "#fab219", today: "#6b6a64", band: "rgba(195,194,183,.15)",
+            s2: "#d95926", s3: "#199e70", s4: "#c98500" };
 
 // ---- helpers
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -37,15 +38,22 @@ function showError(e) {
 async function load() {
   try {
     const q = state.date ? `?date=${state.date}` : "";
-    const [day, range, settings] = await Promise.all([
-      api(`/api/day${q}`), api(`/api/range?days=${state.days}`), api("/api/settings")]);
+    const [day, range, settings, half] = await Promise.all([
+      api(`/api/day${q}`), api(`/api/range?days=${state.days}`), api("/api/settings"), api("/api/range?days=182")]);
+    const span = `?start=${range.start}&end=${range.end}`;
+    const [weights, foods] = await Promise.all([api(`/api/weights${span}`), api(`/api/top-foods${span}`)]);
     state.settings = settings.settings;
     state.today = range.end;
     state.lastLoad = Date.now();
     renderHeader(day);
     renderBudget(day.budget);
     renderMeals(day);
+    renderStats(range);
     renderCharts(range.days);
+    renderWeight(weights, range.days);
+    renderMealTypes(range.by_meal_type);
+    renderTopFoods(foods);
+    renderHeatmap(half.days);
     showError(null);
   } catch (e) { showError(e); }
 }
@@ -137,6 +145,38 @@ function renderMeals(day) {
   $("#meals").innerHTML = html || `<p class="muted">Nothing logged.</p>`;
 }
 
+// ---- stats cards (§7.4)
+function renderStats(r) {
+  const u = unit(), w = r.weight, m = r.maintenance, a = r.averages;
+  const kg = (n, d = 1) => `${n > 0 ? "+" : ""}${n.toFixed(d)} kg`;
+  const card = (label, value, sub = "", extra = "") =>
+    `<div class="stat"><div class="label">${label}</div><div class="value">${value}</div><p class="sub">${sub}</p>${extra}</div>`;
+  const cards = [
+    card("Avg calories", a ? `${fmt(E(a.calories))}` : "–", a ? u : "no counted days"),
+    card("Avg protein", a ? `${fmt(a.protein_g)} g` : "–"),
+    card("Hit rate", r.hit_rate != null ? `${Math.round(r.hit_rate * 100)}%` : "–",
+         r.counted_days ? `${Math.round(r.hit_rate * r.counted_days)} of ${r.counted_days} days` : ""),
+  ];
+  if (w.trend_kg != null) {
+    cards.push(card("Trend weight", `${w.trend_kg.toFixed(1)} kg`,
+                    w.weekly_change_kg != null ? `${kg(w.weekly_change_kg, 2)}/week (last 21 days)` : "need 2+ weigh-ins"));
+    const proj = w.projected_goal_date ? `on track for ${dayFmt(w.projected_goal_date, { day: "numeric", month: "short", year: "numeric" })}`
+                                       : "not reached at the current rate";
+    cards.push(card("To goal", kg(w.kg_to_goal),
+                    (w.required_kg_per_week != null ? `needs ${kg(w.required_kg_per_week, 2)}/week · ` : "") + proj));
+  } else {
+    cards.push(card("Trend weight", "–", "log a weigh-in in Settings"));
+  }
+  if (m) {
+    const s = m.suggested_target;
+    cards.push(card("Est. maintenance", fmt(E(m.maintenance)), `${u} · from ${m.counted_days} days of logging`,
+      s != null ? `<p class="sub">Suggested target ${fmt(E(s))} ${u}</p><button id="use-suggested" data-kcal="${Math.round(s)}">Set as target</button>` : ""));
+  } else {
+    cards.push(card("Est. maintenance", "–", `needs 14 logged days and 5 weigh-ins in the last 21 days (${w.weigh_ins_21d} so far)`));
+  }
+  $("#stats").innerHTML = cards.join("");
+}
+
 // ---- charts
 Chart.defaults.color = C.text2;
 Chart.defaults.borderColor = C.line;
@@ -204,6 +244,81 @@ function renderCharts(rows) {
       callbacks: { label: (i) => `${i.dataset.label} ${fmt(i.raw)} g${i.datasetIndex === 0 && rows[i.dataIndex].in_progress ? " so far" : ""}`, footer: (items) => note(rows[items[0].dataIndex]) },
     }),
   });
+  renderSplit(rows, labels, shown);
+}
+
+function renderSplit(rows, labels, shown) {
+  const u = unit();
+  const part = (label, key, k, colour, top) => ({
+    label, data: rows.map((r) => (shown(r) ? E(r[key] * k) : null)), backgroundColor: colour,
+    borderColor: C.surface, borderWidth: { top: 2 }, borderSkipped: "start",
+    borderRadius: top ? { topLeft: 4, topRight: 4 } : 0, barPercentage: 0.8, categoryPercentage: 1 });
+  const opts = baseOptions({
+    filter: (i) => i.raw != null,
+    callbacks: { label: (i) => `${i.dataset.label} ${fmt(i.raw)} ${u}${rows[i.dataIndex].in_progress ? " so far" : ""}` },
+  });
+  opts.scales.x.stacked = opts.scales.y.stacked = true;
+  upsertChart("split", "#split-chart", {
+    type: "bar",
+    data: { labels, datasets: [part("Protein", "protein_g", 4, C.blue), part("Carbs", "carbs_g", 4, C.s2),
+                               part("Fat", "fat_g", 9, C.s3, true)] },
+    options: opts,
+  });
+}
+
+function renderWeight(w, rows) {
+  const labels = rows.map((r) => dayFmt(r.date, { day: "numeric", month: "short" }));
+  const at = (obj) => rows.map((r) => obj[r.date] ?? null);
+  const opts = baseOptions({ filter: (i) => i.raw != null, callbacks: { label: (i) => `${i.dataset.label} ${i.raw.toFixed(1)} kg` } });
+  opts.scales.y.beginAtZero = false;
+  upsertChart("weight", "#weight-chart", {
+    type: "line",
+    data: { labels, datasets: [
+      { label: "Weigh-in", data: at(w.weigh_ins), showLine: false, pointRadius: 3, pointBackgroundColor: C.muted, pointBorderWidth: 0 },
+      { label: "Trend", data: at(w.trend), borderColor: C.blue, borderWidth: 2, pointRadius: 0, spanGaps: true },
+      { label: "Goal", data: rows.map(() => w.goal_kg), borderColor: C.text2, borderDash: [5, 4], borderWidth: 2, pointRadius: 0 },
+      { label: "Required pace", data: at(w.pace), borderColor: C.s2, borderDash: [5, 4], borderWidth: 2, pointRadius: 0 },
+    ] },
+    options: opts,
+  });
+}
+
+const MEAL_COLOURS = { breakfast: C.blue, lunch: C.s2, dinner: C.s3, snack: C.s4 };
+function renderMealTypes(by) {
+  const u = unit(), types = Object.keys(MEAL_COLOURS).filter((t) => by[t]);
+  const total = types.reduce((n, t) => n + by[t], 0);
+  upsertChart("meals", "#meal-chart", {
+    type: "doughnut",
+    data: { labels: types, datasets: [{ data: types.map((t) => E(by[t])), backgroundColor: types.map((t) => MEAL_COLOURS[t]),
+                                        borderColor: C.surface, borderWidth: 2 }] },
+    options: { maintainAspectRatio: false, animation: false, cutout: "62%", plugins: { legend: { display: false },
+      tooltip: { callbacks: { label: (i) => `${fmt(i.raw)} ${u} · ${Math.round((100 * i.raw) / E(total))}%` } } } },
+  });
+  $("#meal-legend").innerHTML = types.length
+    ? types.map((t) => `<li><i class="sw" style="background:${MEAL_COLOURS[t]}"></i>${t} ${Math.round((100 * by[t]) / total)}%</li>`).join("")
+    : `<li>Nothing logged</li>`;
+}
+
+function renderTopFoods(foods) {
+  $("#top-foods tbody").innerHTML = foods.map((f) => `<tr><td>${esc(f.name)}${f.saved ? `<span class="tag">saved</span>` : ""}</td>
+    <td>${f.times}</td><td>${fmt(E(f.avg_calories))} ${unit()}</td></tr>`).join("")
+    || `<tr><td colspan="3" class="muted">Nothing logged in this range</td></tr>`;
+}
+
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+function renderHeatmap(rows) {
+  const u = unit();
+  const pad = (new Date(rows[0].date + "T00:00:00Z").getUTCDay() - WEEKDAYS.indexOf(state.settings.week_start) + 7) % 7;
+  $("#heatmap").innerHTML = "<span></span>".repeat(pad) + rows.map((r) => {
+    let cls = "", text = "nothing logged";
+    if (r.excluded) { cls = "hatch"; text = "excluded"; }
+    else if (r.calories != null) {
+      cls = r.in_progress ? "today" : r.hit ? "good" : "warn";
+      text = `${fmt(E(r.calories))} ${u}, ${fmt(r.protein_g)} g protein · ${r.in_progress ? "so far" : `${r.status}, ${r.hit ? "hit" : "missed"}`}`;
+    }
+    const label = `${dayFmt(r.date, { weekday: "short", day: "numeric", month: "short" })}: ${text}`;
+    return `<button class="cell ${cls}${r.in_progress ? " is-today" : ""}" data-date="${r.date}" title="${esc(label)}" aria-label="${esc(label)}"></button>`;
+  }).join("");
 }
 
 // ---- interactions
@@ -222,21 +337,36 @@ document.querySelectorAll(".ranges button").forEach((btn) => {
   };
 });
 
+function armed(btn) {  // first click arms the button for 3 s, the second click goes through
+  if (btn.classList.contains("armed")) return true;
+  const was = btn.textContent;
+  btn.classList.add("armed");
+  btn.textContent = "Confirm";
+  setTimeout(() => { btn.classList.remove("armed"); btn.textContent = was; }, 3000);
+  return false;
+}
+
 $("#meals").onclick = async (e) => {
   const btn = e.target.closest(".del");
-  if (!btn) return;
-  if (!btn.classList.contains("armed")) {  // first click arms, second deletes
-    btn.classList.add("armed");
-    btn.textContent = "Confirm";
-    setTimeout(() => { btn.classList.remove("armed"); btn.textContent = "Delete"; }, 3000);
-    return;
-  }
+  if (!btn || !armed(btn)) return;
   try { await api(`/api/${btn.dataset.kind}/${btn.dataset.id}`, "DELETE"); load(); } catch (err) { showError(err); }
 };
 
 $("#excluded").onchange = async (e) => {
   try { await api(`/api/days/${$("#date").value}`, "POST", { excluded: e.target.checked }); load(); }
   catch (err) { e.target.checked = !e.target.checked; showError(err); }
+};
+
+$("#stats").onclick = async (e) => {
+  const btn = e.target.closest("#use-suggested");
+  if (!btn || !armed(btn)) return;
+  try { await api("/api/targets", "POST", { calories: Number(btn.dataset.kcal), note: "suggested from maintenance estimate" }); load(); }
+  catch (err) { showError(err); }
+};
+
+$("#heatmap").onclick = (e) => {
+  const cell = e.target.closest(".cell");
+  if (cell) { go(cell.dataset.date); window.scrollTo({ top: 0, behavior: "smooth" }); }
 };
 
 // ---- settings dialog
