@@ -1,1 +1,123 @@
-<!doctype html><title>Macrolog</title>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Macrolog</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <nav class="datenav">
+    <button id="prev" aria-label="Previous day">←</button>
+    <input type="date" id="date" aria-label="Day">
+    <button id="next" aria-label="Next day">→</button>
+    <button id="today">Today</button>
+  </nav>
+  <div id="strip" class="strip" aria-live="polite"></div>
+  <span id="streak" class="muted"></span>
+  <button id="open-settings">Settings</button>
+</header>
+
+<main>
+  <p id="error" class="error" hidden></p>
+
+  <section class="budget">
+    <article class="card daily">
+      <svg id="ring" viewBox="0 0 120 120" role="img" aria-label="Progress">
+        <circle cx="60" cy="60" r="50" class="ring-bg"/>
+        <circle cx="60" cy="60" r="50" class="ring-fg" id="ring-fg" transform="rotate(-90 60 60)"/>
+        <line id="pace-tick" x1="60" y1="3" x2="60" y2="17" class="pace-tick"/>
+        <text x="60" y="58" text-anchor="middle" id="ring-pct" class="ring-pct"></text>
+        <text x="60" y="76" text-anchor="middle" class="ring-sub">eaten</text>
+      </svg>
+      <div>
+        <h2>Today</h2>
+        <p id="equation" class="equation"></p>
+        <p id="pace" class="muted"></p>
+      </div>
+    </article>
+    <article class="card">
+      <h2>Macros</h2>
+      <div id="macros"></div>
+    </article>
+    <article class="card">
+      <h2>This week</h2>
+      <div id="weekly"></div>
+    </article>
+  </section>
+
+  <section class="card day">
+    <div class="row">
+      <h2>Meals</h2>
+      <label class="toggle"><input type="checkbox" id="excluded"> Exclude this day from stats (incomplete log)</label>
+    </div>
+    <div id="meals"></div>
+  </section>
+
+  <section class="card trends">
+    <div class="row">
+      <h2>Trends</h2>
+      <div class="ranges" role="group" aria-label="Range">
+        <button data-days="7">7d</button><button data-days="30">30d</button><button data-days="90">90d</button><button data-days="all">All</button>
+      </div>
+    </div>
+    <h3>Calories per day</h3>
+    <ul class="legend">
+      <li><i class="sw good"></i>Hit</li><li><i class="sw warn"></i>Missed</li><li><i class="sw today"></i>Today (so far)</li>
+      <li><i class="ln dash"></i>Target</li><li><i class="sw band"></i>Tolerance</li>
+    </ul>
+    <div class="chart"><canvas id="cal-chart"></canvas></div>
+    <h3>Protein per day</h3>
+    <ul class="legend"><li><i class="ln blue"></i>Protein</li><li><i class="sw today"></i>Today (so far)</li><li><i class="ln dash"></i>Target</li></ul>
+    <div class="chart"><canvas id="protein-chart"></canvas></div>
+  </section>
+</main>
+
+<dialog id="settings">
+  <form method="dialog" class="close-row"><h2>Settings</h2><button aria-label="Close">✕</button></form>
+
+  <form id="weight-form" class="grid">
+    <h3>Log weight</h3>
+    <label>kg <input name="kg" type="number" step="0.1" min="20" max="400" required></label>
+    <label>Date <input name="date" type="date"></label>
+    <button>Log</button>
+    <p class="msg muted"></p>
+  </form>
+
+  <form id="targets-form" class="grid">
+    <h3>Targets</h3>
+    <label><span class="unit-label">kcal</span> <input name="calories" type="number" min="1" required></label>
+    <label>Protein g <input name="protein_g" type="number" min="0"></label>
+    <label>Carbs g <input name="carbs_g" type="number" min="0"></label>
+    <label>Fat g <input name="fat_g" type="number" min="0"></label>
+    <label>Fibre g <input name="fibre_g" type="number" min="0"></label>
+    <label>Water ml <input name="water_ml" type="number" min="0"></label>
+    <label>Starting <input name="effective_from" type="date"></label>
+    <p id="macro-hint" class="muted"></p>
+    <button>Save as new version</button>
+    <p class="msg muted"></p>
+  </form>
+
+  <form id="settings-form" class="grid">
+    <h3>Goal and day</h3>
+    <label>Goal mode <select name="goal_mode"><option>gain</option><option>maintain</option><option>lose</option></select></label>
+    <label>Goal weight kg <input name="goal_weight_kg" type="number" step="0.1"></label>
+    <label>Goal date <input name="goal_date" type="date"></label>
+    <label>Tolerance % <input name="tolerance_pct" type="number" min="0" max="50"></label>
+    <label>Eating from <input name="eating_start" type="time"></label>
+    <label>Eating until <input name="eating_end" type="time"></label>
+    <label>Week starts <select name="week_start">
+      <option>monday</option><option>tuesday</option><option>wednesday</option><option>thursday</option>
+      <option>friday</option><option>saturday</option><option>sunday</option></select></label>
+    <label>Day rolls over at (hour) <input name="day_rollover_hour" type="number" min="0" max="12"></label>
+    <label>Energy unit <select name="energy_unit"><option>kcal</option><option>kJ</option></select></label>
+    <button>Save</button>
+    <p class="msg muted"></p>
+  </form>
+</dialog>
+
+<script src="vendor/chart.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
