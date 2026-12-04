@@ -12,7 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import budget, db, timeutil
+from . import budget, db, stats, timeutil
 
 INSTRUCTIONS = """\
 Macrolog is my food diary. You estimate calories and macros; the server stores them and does the maths.
@@ -212,6 +212,30 @@ def add_items(meal_id: int, items: list[Item | SavedRef]) -> str:
     return {"meal": meal, "warnings": _warnings(rows) or None, "budget": budget.get_budget(conn(), meal["log_date"])}
 
 
+@tool(idempotent_hint=True)
+def log_weight(kg: Annotated[float, Field(gt=20, lt=400)], date: str | None = None, note: str | None = None) -> str:
+    """Log a weigh-in (one per day; logging again for the same day replaces it)."""
+    st = _settings()
+    day = timeutil.parse_date(date).isoformat() if date else timeutil.today(st["day_rollover_hour"])
+    conn().execute("INSERT INTO weights (measured_on, kg, note) VALUES (?, ?, ?) "
+                   "ON CONFLICT(measured_on) DO UPDATE SET kg = excluded.kg, note = excluded.note", (day, kg, note))
+    prev = conn().execute("SELECT measured_on, kg FROM weights WHERE measured_on < ? "
+                          "ORDER BY measured_on DESC LIMIT 1", (day,)).fetchone()
+    wt = stats.weight(conn(), day, st)
+    return {"entry": {"measured_on": day, "kg": kg, "note": note},
+            "change_since_last": {"kg": kg - prev["kg"], "since": prev["measured_on"]} if prev else None,
+            "trend_kg": wt.get("trend_kg"), "kg_to_goal": wt.get("kg_to_goal")}
+
+
+@tool()
+def log_water(ml: Annotated[int, Field(gt=0)], date: str | None = None, time: str | None = None) -> str:
+    """Log water drunk. Returns the day's total vs target."""
+    at, day = timeutil.resolve_eaten_at(date, time, None, _settings()["day_rollover_hour"])
+    conn().execute("INSERT INTO water (log_date, logged_at, ml) VALUES (?, ?, ?)",
+                   (day, at.isoformat(timespec="seconds"), ml))
+    return {"date": day, "water": budget.get_budget(conn(), day)["water"]}
+
+
 # --- editing -----------------------------------------------------------------
 
 @tool()
@@ -361,6 +385,33 @@ def get_day(date: str | None = None) -> str:
     return {"date": b["date"], "meals": meals, "totals": _totals([m["totals"] for m in meals]), "budget": b}
 
 
+@tool(read_only_hint=True)
+def get_summary(days: Annotated[int, Field(ge=1, le=366)] = 7, start: str | None = None, end: str | None = None) -> str:
+    """Per-day rows (target, status), averages and hit rate over the counted days (not today, not empty,
+    not excluded), weight trend, and the maintenance estimate once there's enough data.
+    Covers the last `days` days, or `start` to `end`."""
+    if bool(start) != bool(end):
+        raise ValueError("give both start and end, or neither")
+    if start:
+        start, end = timeutil.parse_date(start).isoformat(), timeutil.parse_date(end).isoformat()
+        if start > end:
+            raise ValueError("start is after end")
+    else:
+        t = timeutil.parse_date(timeutil.today(_settings()["day_rollover_hour"]))
+        start, end = (t - timedelta(days=days - 1)).isoformat(), t.isoformat()
+    return stats.summary(conn(), start, end)
+
+
+@tool(read_only_hint=True)
+def search_meals(query: str, limit: Annotated[int, Field(ge=1, le=100)] = 20) -> str:
+    """Meals whose description, notes or item names contain `query`, newest first."""
+    like = f"%{query}%"
+    ids = [r[0] for r in conn().execute(
+        "SELECT id FROM meals WHERE description LIKE ?1 OR notes LIKE ?1 OR id IN "
+        "(SELECT meal_id FROM items WHERE name LIKE ?1) ORDER BY eaten_at DESC LIMIT ?2", (like, limit))]
+    return {"meals": [_meal(i) for i in ids]}
+
+
 # --- settings ----------------------------------------------------------------
 
 def _targets_today():
@@ -392,6 +443,54 @@ def set_targets(calories: Positive = None, protein_g: NonNeg = None,
         f"ON CONFLICT(effective_from) DO UPDATE SET {', '.join(f'{c} = excluded.{c}' for c in cols)}",
         [row[c] for c in cols])
     return {"targets": row, "budget": budget.get_budget(conn())}
+
+
+@tool(idempotent_hint=True)
+def update_settings(goal_mode: Literal["gain", "maintain", "lose"] | None = None,
+                    goal_weight_kg: Annotated[float | None, Field(gt=20, lt=400)] = None,
+                    goal_date: str | None = None, goal_start_date: str | None = None,
+                    tolerance_pct: Annotated[float | None, Field(ge=0, le=50)] = None,
+                    day_rollover_hour: Annotated[int | None, Field(ge=0, le=12)] = None,
+                    eating_start: str | None = None, eating_end: str | None = None,
+                    week_start: Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+                                        "sunday"] | None = None,
+                    energy_unit: Literal["kcal", "kJ"] | None = None,
+                    kcal_per_kg: Positive = None,
+                    meal_windows: dict[Literal["breakfast", "lunch", "dinner"],
+                                       Annotated[list[Annotated[float, Field(ge=0, le=24)]],
+                                                 Field(min_length=2, max_length=2)]] | None = None) -> str:
+    """Change settings. Only the keys given are changed. Targets are set with set_targets."""
+    given = {k: v for k, v in locals().items() if v is not None}
+    for k in ("goal_date", "goal_start_date"):
+        if k in given:
+            given[k] = timeutil.parse_date(given[k]).isoformat()
+    for k in ("eating_start", "eating_end"):
+        if k in given:
+            given[k] = timeutil.parse_time(given[k]).strftime("%H:%M")
+    merged = _settings() | given
+    if merged["eating_start"] >= merged["eating_end"]:
+        raise ValueError("eating_start must be before eating_end")
+    if meal_windows:
+        merged["meal_windows"] = _settings()["meal_windows"] | meal_windows
+        given["meal_windows"] = merged["meal_windows"]
+        if any(a >= b for a, b in merged["meal_windows"].values()):
+            raise ValueError("each meal window must be [start_hour, end_hour] with start < end")
+    if not given:
+        raise ValueError("no settings given")
+    conn().executemany("INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                       [(k, json.dumps(v)) for k, v in given.items()])
+    return {"updated": sorted(given), "settings": _settings()}
+
+
+@tool(idempotent_hint=True)
+def mark_day(date: str, excluded: bool | None = None, note: str | None = None) -> str:
+    """Mark a diary day as excluded from stats (an incomplete log) or not, and/or attach a note."""
+    day = timeutil.parse_date(date).isoformat()
+    conn().execute("INSERT INTO days (log_date, excluded, note) VALUES (?, COALESCE(?, 0), ?) ON CONFLICT(log_date) "
+                   "DO UPDATE SET excluded = COALESCE(?, excluded), note = COALESCE(?, note)",
+                   (day, excluded, note, excluded, note))
+    return {"day": dict(conn().execute("SELECT * FROM days WHERE log_date = ?", (day,)).fetchone()),
+            "budget": budget.get_budget(conn(), day)}
 
 
 def main():

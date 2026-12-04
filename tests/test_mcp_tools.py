@@ -143,3 +143,48 @@ def test_duplicate_guard():
     assert b["meal"]["id"] == a["meal"]["id"] and b["warnings"][0].startswith("possible_duplicate")
     c = call(s.log_meal, items=[weetbix()], description="x again", allow_duplicate=True)
     assert c["meal"]["id"] != a["meal"]["id"] and c["budget"]["daily"]["eaten"] == 268
+
+
+# --- M2: weight, water, days, settings, summary, search -------------------------
+
+def test_log_weight_replaces_same_day():
+    call(s.log_weight, kg=60, date="2026-12-01")
+    r = call(s.log_weight, kg=60.4, date="2026-12-03")
+    assert r["change_since_last"] == {"kg": 0.4, "since": "2026-12-01"}
+    r = call(s.log_weight, kg=60.6, date="2026-12-03", note="after breakfast")
+    assert r["trend_kg"] == 60.3 and r["kg_to_goal"] == 9.7
+    assert s.conn().execute("SELECT count(*) FROM weights").fetchone()[0] == 2
+
+
+def test_log_water():
+    call(s.set_targets, water_ml=3000)
+    call(s.log_water, ml=500)
+    r = call(s.log_water, ml=250)
+    assert r["water"] == {"ml": 750, "target": 3000, "remaining": 2250}
+
+
+def test_mark_day_and_update_settings():
+    r = call(s.mark_day, date="2026-12-01", excluded=True)
+    assert r["day"]["excluded"] == 1
+    r = call(s.mark_day, date="2026-12-01", note="forgot lunch")
+    assert (r["day"]["excluded"], r["day"]["note"]) == (1, "forgot lunch")
+    r = call(s.update_settings, goal_mode="maintain", eating_end="23:30", meal_windows={"lunch": [11, 15]})
+    assert r["settings"]["goal_mode"] == "maintain" and r["settings"]["eating_end"] == "23:30"
+    assert r["settings"]["meal_windows"] == {"breakfast": [4, 11], "lunch": [11, 15], "dinner": [16, 22]}
+    with pytest.raises(ToolError, match="eating_start"):
+        s.update_settings(eating_end="06:00")
+    with pytest.raises(ToolError, match="no settings"):
+        s.update_settings()
+
+
+def test_get_summary_and_search():
+    call(s.log_meal, items=[weetbix()], description="brekkie", date="2026-12-01")
+    call(s.log_meal, items=[Item(name="pad thai", calories=800, protein_g=30, carbs_g=100, fat_g=30)],
+         description="dinner at Thai Palace", date="2026-12-02")
+    r = call(s.get_summary, start="2026-12-01", end="2026-12-02")
+    assert [d["calories"] for d in r["days"]] == [134, 800]
+    assert len(call(s.get_summary, days=3)["days"]) == 3
+    assert [m["description"] for m in call(s.search_meals, query="thai")["meals"]] == ["dinner at Thai Palace"]
+    assert call(s.search_meals, query="weet-bix")["meals"][0]["description"] == "brekkie"
+    with pytest.raises(ToolError, match="both"):
+        s.get_summary(start="2026-12-01")
