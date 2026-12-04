@@ -59,3 +59,13 @@ def test_mark_day_and_delete(client):
     r = client.request("DELETE", f"/api/items/{meal['items'][0]['id']}", headers=ORIGIN | {"content-type": "application/json"})
     assert r.json()["deleted_meal"] == meal["id"]
     assert client.request("DELETE", "/api/meals/999", headers=ORIGIN | {"content-type": "application/json"}).status_code == 400
+
+
+def test_weight_chart_and_top_foods(client):
+    s.log_meal(items=[Item(name="toast", calories=200, protein_g=6, carbs_g=30, fat_g=5)], description="toast")
+    s.log_weight(kg=60)
+    rng = client.get("/api/range?days=7").json()
+    q = f"?start={rng['start']}&end={rng['end']}"
+    assert list(client.get("/api/weights" + q).json()["weigh_ins"].values()) == [60]
+    assert client.get("/api/top-foods" + q).json()[0]["name"] == "toast"
+    assert client.get("/api/top-foods?start=nope&end=x").status_code == 400

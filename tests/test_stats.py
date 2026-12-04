@@ -78,3 +78,31 @@ def test_streak():
     add_meal(conn, day(0), 500)
     assert stats.streak(conn, day(0)) == 4
     assert stats.streak(conn, day(-2)) == 0  # a full empty day breaks it
+
+
+def test_weight_chart_pace_line():
+    conn = db.connect(":memory:")
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('goal_weight_kg', '62'), ('goal_date', ?)",
+                 (f'"{day(-10)}"',))
+    conn.execute("INSERT INTO weights (measured_on, kg) VALUES (?, 60), (?, 61)", (day(10), day(0)))
+    w = stats.weight_chart(conn, day(5), day(0))
+    assert w["weigh_ins"] == {day(0): 61} and w["goal_kg"] == 62
+    assert list(w["pace"]) == [day(n) for n in range(5, -1, -1)]  # clipped to the range
+    assert w["pace"][day(0)] == pytest.approx(61)  # halfway from 60 on day 10 to 62 on day -10
+    assert stats.weight_chart(db.connect(":memory:"), day(5), day(0))["pace"] == {}
+
+
+def test_top_foods_and_meal_split():
+    conn = db.connect(":memory:")
+    fid = conn.execute("INSERT INTO saved_foods (name, serving, calories, protein_g, carbs_g, fat_g, created_at, "
+                       "updated_at) VALUES ('Usual shake', '1', 900, 60, 90, 30, '', '')").lastrowid
+    for d in (day(1), day(2)):
+        add_meal(conn, d, 400)
+    conn.execute("UPDATE items SET name = 'X' WHERE meal_id = 2")  # same food, different case
+    conn.execute("INSERT INTO items (meal_id, name, calories, protein_g, carbs_g, fat_g, saved_food_id) "
+                 "VALUES (1, 'shake', 900, 60, 90, 30, ?), (2, 'my shake', 800, 60, 90, 30, ?)", (fid, fid))
+    top = stats.top_foods(conn, day(2), day(0))
+    assert [(f["name"], f["times"], f["avg_calories"], f["saved"]) for f in top] == [
+        ("Usual shake", 2, 850, 1), ("X", 2, 400, 0)]
+    r = stats.summary(conn, day(2), day(0))
+    assert r["by_meal_type"] == {"dinner": 2500} and r["days"][0]["fat_g"] == 30

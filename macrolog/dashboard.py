@@ -110,8 +110,28 @@ async def targets(request):
     return await _call(t.set_targets, **await _body(request))
 
 
+async def _span(request, fn) -> Response:
+    """Run stats fn(conn, start, end) for ?start=&end= (the dashboard passes the range it got from /api/range)."""
+    q = _q(request)
+    try:
+        start, end = (timeutil.parse_date(q[k]).isoformat() for k in ("start", "end"))
+    except (KeyError, ValueError):
+        return JSONResponse({"error": "give start and end as YYYY-MM-DD"}, 400)
+
+    def run():
+        with t._lock:
+            return fn(t.conn(), start, end)
+    return JSONResponse(await run_in_threadpool(run))
+
+
 async def weights(request):
+    if request.method == "GET":
+        return await _span(request, stats.weight_chart)
     return await _call(t.log_weight, **await _body(request))
+
+
+async def top_foods(request):
+    return await _span(request, stats.top_foods)
 
 
 async def days(request):
@@ -139,7 +159,8 @@ def create_app(port: int = config.PORT) -> Starlette:
             Route("/api/range", range_),
             Route("/api/settings", settings, methods=["GET", "PUT"]),
             Route("/api/targets", targets, methods=["POST"]),
-            Route("/api/weights", weights, methods=["POST"]),
+            Route("/api/weights", weights, methods=["GET", "POST"]),
+            Route("/api/top-foods", top_foods),
             Route("/api/days/{date}", days, methods=["POST"]),
             Route("/api/meals/{id:int}", delete_meal, methods=["DELETE"]),
             Route("/api/items/{id:int}", delete_item, methods=["DELETE"]),

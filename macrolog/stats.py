@@ -97,8 +97,8 @@ def summary(conn, start: str, end: str, at=None) -> dict:
         row = {"date": day, "target": target, "protein_target": tgt["protein_g"]}
         if day in eaten:
             st = budget.status(eaten[day]["calories"], target, settings["tolerance_pct"])
-            row |= {"calories": eaten[day]["calories"], "protein_g": eaten[day]["protein_g"], "status": st,
-                    "hit": budget.is_hit(st, settings["goal_mode"])}
+            row |= {k: eaten[day][k] for k in ("calories", "protein_g", "carbs_g", "fat_g")}
+            row |= {"status": st, "hit": budget.is_hit(st, settings["goal_mode"])}
             hits += row["hit"] and day in counted
         if day in excluded:
             row["excluded"] = True
@@ -111,8 +111,44 @@ def summary(conn, start: str, end: str, at=None) -> dict:
            "averages": {"calories": sum(v["calories"] for v in counted.values()) / n,
                         "protein_g": sum(v["protein_g"] for v in counted.values()) / n} if n else None,
            "hit_rate": hits / n if n else None,
-           "maintenance": maintenance(conn, today, settings, wt), "weight": wt}
+           "maintenance": maintenance(conn, today, settings, wt), "weight": wt,
+           "by_meal_type": {r[0]: r[1] for r in conn.execute(
+               "SELECT m.meal_type, SUM(i.calories) FROM meals m JOIN items i ON i.meal_id = m.id "
+               "WHERE m.log_date BETWEEN ? AND ? GROUP BY m.meal_type", (start, end))}}
     return out
+
+
+def weight_chart(conn, start: str, end: str) -> dict:
+    """Weigh-ins, trend and the required-pace line ({day: kg} each) for days in [start, end], plus the goal."""
+    settings = db.get_settings(conn)
+    goal, goal_date = settings["goal_weight_kg"], settings["goal_date"]
+    out = {"weigh_ins": {r[0]: r[1] for r in conn.execute(
+               "SELECT measured_on, kg FROM weights WHERE measured_on BETWEEN ? AND ?", (start, end))},
+           "trend": trend_series(conn, start, end), "goal_kg": goal, "goal_date": goal_date, "pace": {}}
+    # the pace line starts at the trend weight on goal_start_date, or the first weigh-in on/after it
+    first = conn.execute("SELECT measured_on, kg FROM weights WHERE measured_on >= ? ORDER BY measured_on LIMIT 1",
+                         (settings["goal_start_date"] or "",)).fetchone()
+    if first is None:
+        return out
+    d0 = settings["goal_start_date"] or first[0]
+    kg0 = trend_weight(conn, d0)
+    if kg0 is None:
+        d0, kg0 = first
+    a, b = date.fromisoformat(d0), date.fromisoformat(goal_date)
+    if b > a:
+        for day in _days(max(a, date.fromisoformat(start)), min(b, date.fromisoformat(end))):
+            out["pace"][day] = kg0 + (goal - kg0) * (date.fromisoformat(day) - a).days / (b - a).days
+    return out
+
+
+def top_foods(conn, start: str, end: str, limit: int = 10) -> list[dict]:
+    """Most-logged items: grouped by saved food, else by name (case-insensitive)."""
+    return [dict(r) for r in conn.execute(
+        "SELECT COALESCE(f.name, MIN(i.name)) name, COUNT(*) times, AVG(i.calories) avg_calories, "
+        "f.id IS NOT NULL saved FROM items i JOIN meals m ON m.id = i.meal_id "
+        "LEFT JOIN saved_foods f ON f.id = i.saved_food_id WHERE m.log_date BETWEEN ? AND ? "
+        "GROUP BY COALESCE('#' || i.saved_food_id, lower(i.name)) ORDER BY times DESC, avg_calories DESC LIMIT ?",
+        (start, end, limit))]
 
 
 def streak(conn, today: str) -> int:
