@@ -17,7 +17,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); }
-h2 { font-size: 1rem; margin: 0 0 .5rem; }
+h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
 h3 { font-size: .85rem; color: var(--text-2); font-weight: 600; margin: 1rem 0 .25rem; }
 .muted { color: var(--muted); }
 .error { color: var(--text); background: #3a1d1d; border-left: 3px solid var(--critical); padding: .5rem .75rem; }
@@ -54,13 +54,13 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.25rem; display: grid; gap: 
 .ring-pct { fill: var(--text); font-size: 22px; font-weight: 700; }
 .ring-sub { fill: var(--muted); font-size: 11px; }
 .equation { font-size: 1.15rem; margin: 0 0 .25rem; }
-.equation b { font-size: 1.4rem; }
+.equation b { font-size: 2rem; line-height: 1.1; }
 
 .meter { display: grid; grid-template-columns: 4.5rem 1fr; gap: .1rem .6rem; margin-bottom: .55rem; font-size: .9rem; }
 .meter .bar { grid-column: 1 / -1; height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
 .meter .bar i { display: block; height: 100%; background: var(--blue); border-radius: 2px; }
 .meter .val { text-align: right; }
-.big { font-size: 1.3rem; font-weight: 700; }
+.big { font-size: 2rem; font-weight: 700; line-height: 1.1; margin: .25rem 0; }
 
 .meal { border-top: 1px solid var(--line); padding: .6rem 0; }
 .meal-head { display: flex; gap: .75rem; align-items: baseline; }
