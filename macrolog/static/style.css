@@ -269,8 +269,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .4); }
 }
 .grid h3, .grid .msg, .grid #macro-hint { grid-column: 1 / -1; margin: 0; }
 .grid h3 { font-size: 15px; color: var(--text); }
-.grid label { display: grid; gap: 4px; font-size: 13px; color: var(--text-2); }
-.grid label > input, .grid label > select { height: 34px; }  /* date, time and select boxes match text fields */
+.grid label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 13px; color: var(--text-2); }
+.grid label > input, .grid label > select { height: 34px; min-width: 0; }  /* match text fields; min-width lets a long saved-food option shrink to its column */
 select[name="goal_mode"], select[name="week_start"], select[name="meal_type"] { text-transform: capitalize; }
 .grid > button { justify-self: start; padding: 6px 18px; background: var(--accent-fill); color: #fff; }
 .grid > button:hover { background: color-mix(in srgb, var(--accent-fill) 88%, #000); }
