@@ -1,9 +1,16 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
 const state = { editing: null, day: null, items: {}, date: null, today: null, days: "30", rev: null, settings: null, lastLoad: 0, charts: {} };
-const C = { text2: "#c3c2b7", muted: "#8f8e86", line: "#2e2e2b", surface: "#1a1a19", blue: "#3987e5",
-            good: "#0ca30c", warn: "#fab219", today: "#6b6a64", band: "rgba(195,194,183,.15)",
-            s2: "#d95926", s3: "#199e70", s4: "#c98500" };
+// chart colours come from the CSS tokens, so charts follow the light/dark theme
+const C = {};
+const TOKENS = { text2: "text-2", muted: "muted", line: "line", surface: "card", blue: "blue", good: "good", warn: "warn",
+                 today: "today", band: "band", s2: "s2", s3: "s3", s4: "s4" };
+function readTheme() {
+  const css = getComputedStyle(document.documentElement);
+  for (const [k, v] of Object.entries(TOKENS)) C[k] = css.getPropertyValue(`--${v}`).trim();
+  Chart.defaults.color = C.text2;
+  Chart.defaults.borderColor = C.line;
+}
 
 // ---- helpers
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -80,7 +87,9 @@ function renderHeader(day) {
 function renderBudget(b) {
   const u = unit(), d = b.daily;
   $(".daily h2").textContent = b.is_today ? "Today" : dayFmt(b.date, { weekday: "long", day: "numeric", month: "short" });
-  $("#equation").innerHTML = `Target ${fmt(E(d.target))} − Food ${fmt(E(d.eaten))} = <b>${left(E(d.remaining))}</b> <span class="muted">${u}</span>`;
+  $("#equation").innerHTML = `<span class="hero">${fmt(E(Math.abs(d.remaining)))}</span>
+    <span class="hero-unit">${u} ${d.remaining >= 0 ? "left" : "over"}</span>
+    <span class="sub">${fmt(E(d.target))} target − ${fmt(E(d.eaten))} eaten</span>`;
 
   const circ = 2 * Math.PI * 50, ring = $("#ring-fg");
   ring.style.strokeDasharray = circ;
@@ -102,17 +111,17 @@ function renderBudget(b) {
   }
   $("#pace").textContent = pace;
 
-  const meter = (label, m, u) => `<div class="meter"><span>${label}</span>
+  const meter = (label, m, u, k) => `<div class="meter ${k}"><span>${label}</span>
       <span class="val">${fmt(m.eaten)} / ${fmt(m.target)}${u} · ${left(m.remaining, u)}</span>
       <span class="bar"><i style="width:${Math.min(m.progress ?? m.eaten / m.target, 1) * 100}%"></i></span></div>`;
   const names = { protein_g: "Protein", carbs_g: "Carbs", fat_g: "Fat", fibre_g: "Fibre" };
   let html = Object.entries(names).map(([k, label]) => {
     const m = b.macros[k];
-    if (m.target != null) return meter(label, m, " g");
-    return k === "protein_g" ? `<div class="meter"><span>${label}</span><span class="val">${fmt(m.eaten)} g</span></div>` : "";
+    if (m.target != null) return meter(label, m, " g", k);
+    return k !== "fibre_g" ? `<div class="meter"><span>${label}</span><span class="val">${fmt(m.eaten)} g</span></div>` : "";
   }).join("");
   const w = b.water;
-  html += w.target ? meter("Water", { eaten: w.ml, target: w.target, remaining: w.remaining }, " ml")
+  html += w.target ? meter("Water", { eaten: w.ml, target: w.target, remaining: w.remaining }, " ml", "water")
                    : `<div class="meter"><span>Water</span><span class="val">${fmt(w.ml)} ml</span></div>`;
   $("#macros").innerHTML = html;
 
@@ -122,8 +131,9 @@ function renderBudget(b) {
     const span = b.date === wk.end ? weekday(wk.end) : `${weekday(b.date)}–${weekday(wk.end)}`;
     need = `${fmt(E(wk.per_day_needed))}/day needed ${span}`;
   }
-  $("#weekly").innerHTML = `<p class="big">${left(E(wk.remaining))}</p>
-    <p class="muted">of ${fmt(E(wk.target))} ${u} · ${fmt(E(wk.eaten))} eaten so far</p><p>${need}</p>`;
+  $("#weekly").innerHTML = `<p class="big">${fmt(E(Math.abs(wk.remaining)))}</p>
+    <p class="hero-unit">${u} ${wk.remaining >= 0 ? "left" : "over"} this week</p>
+    <p class="sub">${fmt(E(wk.target))} target − ${fmt(E(wk.eaten))} eaten</p><p class="need">${need}</p>`;
 }
 
 function renderMeals(day) {
@@ -145,15 +155,16 @@ function renderMeals(day) {
     const meals = day.meals.filter((m) => m.meal_type === type);
     if (!meals.length) return "";
     return `<h3 class="type">${type}</h3>` + meals.map((m) => `<div class="meal">
-      <div class="meal-head"><span class="muted">${esc(m.eaten_at.slice(11, 16))}</span>
-        <span class="desc">${esc(m.description)}</span><span>${fmt(E(m.totals.calories))} ${u}</span>${del("meals", m.id)}</div>
+      <div class="meal-head"><span class="time">${esc(m.eaten_at.slice(11, 16))}</span>
+        <span class="desc">${esc(m.description)}</span><span class="kcal">${fmt(E(m.totals.calories))} ${u}</span>
+        <span class="acts">${del("meals", m.id)}</span></div>
       <ul class="items">${m.items.map((it) => `<li>
-        <span>${esc(it.name)}${it.quantity ? ` <span class="muted">${esc(it.quantity)}</span>` : ""}${tags(it)}</span>
-        <span>${fmt(E(it.calories))}</span>
-        <span class="macros">P ${fmt(it.protein_g)} · C ${fmt(it.carbs_g)} · F ${fmt(it.fat_g)}</span>
-        <button class="edit" data-id="${it.id}">Edit</button>${del("items", it.id)}</li>`).join("")}</ul></div>`).join("");
+        <span class="item"><span class="name">${esc(it.name)}${tags(it)}</span>
+          <span class="detail">${it.quantity ? `${esc(it.quantity)} · ` : ""}P ${fmt(it.protein_g)} · C ${fmt(it.carbs_g)} · F ${fmt(it.fat_g)}</span></span>
+        <span class="kcal">${fmt(E(it.calories))}</span>
+        <span class="acts"><button class="edit" data-id="${it.id}">Edit</button>${del("items", it.id)}</span></li>`).join("")}</ul></div>`).join("");
   }).join("");
-  $("#meals").innerHTML = html || `<p class="muted">Nothing logged.</p>`;
+  $("#meals").innerHTML = html || `<p class="empty">${day.budget.is_today ? "Nothing logged yet. Tell Claude what you ate, or add it below." : "Nothing logged."}</p>`;
 }
 
 // ---- stats cards (§7.4)
@@ -190,8 +201,8 @@ function renderStats(r) {
 }
 
 // ---- charts
-Chart.defaults.color = C.text2;
-Chart.defaults.borderColor = C.line;
+readTheme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readTheme(); load(); });
 Chart.defaults.font.family = getComputedStyle(document.documentElement).fontFamily;
 
 const baseOptions = (tooltip) => ({
@@ -295,8 +306,8 @@ function renderWeight(w, rows) {
   });
 }
 
-const MEAL_COLOURS = { breakfast: C.blue, lunch: C.s2, dinner: C.s3, snack: C.s4 };
 function renderMealTypes(by) {
+  const MEAL_COLOURS = { breakfast: C.blue, lunch: C.s2, dinner: C.s3, snack: C.s4 };
   const u = unit(), types = Object.keys(MEAL_COLOURS).filter((t) => by[t]);
   const total = types.reduce((n, t) => n + by[t], 0);
   upsertChart("meals", "#meal-chart", {
