@@ -79,3 +79,19 @@ def test_export_csv(client):
     assert lines[0].startswith("log_date,eaten_at") and '"toast, buttered"' in lines[1]
     assert client.get("/api/export.csv?table=targets").text.count("\n") == 2
     assert client.get("/api/export.csv?table=settings").status_code == 400
+
+
+def test_manual_entry_quick_add_and_edit(client):
+    s.save_food(name="Shake", serving="1 scoop", calories=120, protein_g=24, carbs_g=3, fat_g=1)
+    assert client.get("/api/saved-foods").json()["saved_foods"][0]["name"] == "Shake"
+    item = {"name": "rice", "quantity": "1 cup", "calories": 200, "protein_g": 4, "carbs_g": 44, "fat_g": 0,
+            "source": "manual"}
+    meal = client.post("/api/meals", json={"description": "rice", "items": [item]}, headers=ORIGIN).json()["meal"]
+    r = client.post(f"/api/meals/{meal['id']}/items", json={"items": [{"saved_food": "shake", "servings": 2}]},
+                    headers=ORIGIN).json()
+    assert r["meal"]["totals"]["calories"] == 440
+    item_id = meal["items"][0]["id"]
+    r = client.patch(f"/api/items/{item_id}", json={"calories": 250}, headers=ORIGIN).json()
+    assert r["meal"]["totals"]["calories"] == 490
+    assert client.patch(f"/api/items/{item_id}", json={"calories": -1}, headers=ORIGIN).status_code == 400
+    assert client.post("/api/meals", json={"description": "x", "items": []}, headers=ORIGIN).status_code == 400

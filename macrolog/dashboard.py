@@ -144,8 +144,22 @@ async def delete_meal(request):
     return await _call(t.delete_meal, meal_id=request.path_params["id"])
 
 
-async def delete_item(request):
+async def item(request):
+    if request.method == "PATCH":
+        return await _call(t.update_item, item_id=request.path_params["id"], **await _body(request))
     return await _call(t.delete_item, item_id=request.path_params["id"])
+
+
+async def meals(request):
+    return await _call(t.log_meal, **await _body(request))
+
+
+async def meal_items(request):
+    return await _call(t.add_items, meal_id=request.path_params["id"], **await _body(request))
+
+
+async def saved_foods(request):
+    return await _call(t.list_saved_foods)
 
 
 EXPORTS = {
@@ -192,8 +206,11 @@ def create_app(port: int = config.PORT) -> Starlette:
             Route("/api/weights", weights, methods=["GET", "POST"]),
             Route("/api/top-foods", top_foods),
             Route("/api/days/{date}", days, methods=["POST"]),
+            Route("/api/meals", meals, methods=["POST"]),
             Route("/api/meals/{id:int}", delete_meal, methods=["DELETE"]),
-            Route("/api/items/{id:int}", delete_item, methods=["DELETE"]),
+            Route("/api/meals/{id:int}/items", meal_items, methods=["POST"]),
+            Route("/api/items/{id:int}", item, methods=["PATCH", "DELETE"]),
+            Route("/api/saved-foods", saved_foods),
             Route("/api/export.csv", export_csv),
             Mount("/", StaticFiles(directory=STATIC, html=True)),
         ],
