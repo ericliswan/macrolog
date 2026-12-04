@@ -1,0 +1,92 @@
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+from mcp import Client
+from mcp.client.stdio import StdioServerParameters
+from mcp.server.mcpserver.exceptions import ToolError
+
+from macrolog import mcp_server as s
+from macrolog.mcp_server import Item
+
+
+@pytest.fixture(autouse=True)
+def use_test_db(conn, monkeypatch):
+    monkeypatch.setattr(s, "_conn", conn)
+
+
+def call(fn, **kw):
+    return json.loads(fn(**kw))
+
+
+def weetbix(**kw):
+    return Item(**{"name": "Weet-Bix", "quantity": "2 biscuits", "calories": 134, "protein_g": 4.5,
+                   "carbs_g": 22.6, "fat_g": 0.6, **kw})
+
+
+def test_log_meal_and_budget():
+    r = call(s.log_meal, items=[weetbix(), Item(name="milk", calories=130, protein_g=8.5, carbs_g=12, fat_g=5)],
+             description="weetbix with milk", meal_type="breakfast")
+    assert "now" in r
+    assert r["meal"]["totals"]["calories"] == 264
+    assert len(r["meal"]["items"]) == 2 and "fibre_g" not in r["meal"]["items"][0]  # nulls dropped
+    assert r["budget"]["daily"]["remaining"] == 3200 - 264
+    day = call(s.get_day)
+    assert [m["id"] for m in day["meals"]] == [r["meal"]["id"]]
+
+
+def test_infers_meal_type_from_time():
+    r = call(s.log_meal, items=[weetbix()], description="x", date="2026-12-01", time="12:15")
+    assert (r["meal"]["meal_type"], r["meal"]["log_date"]) == ("lunch", "2026-12-01")
+
+
+def test_update_item_scale_and_delete_last_item():
+    r = call(s.log_meal, items=[weetbix()], description="x")
+    item_id = r["meal"]["items"][0]["id"]
+    r = call(s.update_item, item_id=item_id, scale=0.5)
+    assert r["meal"]["items"][0]["calories"] == 67
+    r = call(s.delete_item, item_id=item_id)
+    assert "deleted_meal" in r and r["budget"]["daily"]["eaten"] == 0
+    with pytest.raises(ToolError, match="no meal"):
+        s.delete_meal(meal_id=r["deleted_meal"])
+
+
+def test_update_meal_moves_day():
+    r = call(s.log_meal, items=[weetbix()], description="x", date="2026-12-01", time="19:00")
+    r = call(s.update_meal, meal_id=r["meal"]["id"], date="2026-12-02")
+    assert r["meal"]["log_date"] == "2026-12-02" and r["meal"]["eaten_at"].startswith("2026-12-02T19:00")
+    assert r["previous_day_budget"]["daily"]["eaten"] == 0
+
+
+def test_set_targets_carries_over():
+    call(s.set_targets, protein_g=160, effective_from="2030-01-01")
+    r = call(s.set_targets, calories=3400, effective_from="2030-01-10", note="stalled")
+    assert r["targets"]["protein_g"] == 160 and r["targets"]["calories"] == 3400
+    hist = call(s.get_settings)["target_history"]
+    assert [h["calories"] for h in hist][-2:] == [3200, 3400]
+
+
+def test_bad_date_is_clear_error():
+    with pytest.raises(ToolError, match="expected YYYY-MM-DD"):
+        s.get_day(date="tomorrow")
+
+
+def test_stdio_end_to_end(tmp_path):
+    exe = Path(sys.executable).parent / "macrolog-mcp"
+    params = StdioServerParameters(command=str(exe), env={**os.environ, "MACROLOG_DB": str(tmp_path / "e2e.db")})
+
+    async def run():
+        async with Client(params) as c:
+            names = {t.name for t in (await c.list_tools()).tools}
+            assert {"log_meal", "get_budget", "set_targets", "delete_item"} <= names
+            ok = await c.call_tool("log_meal", {"description": "toast", "items": [
+                {"name": "toast", "calories": 100, "protein_g": 3, "carbs_g": 18, "fat_g": 1}]})
+            assert not ok.is_error and json.loads(ok.content[0].text)["budget"]["daily"]["eaten"] == 100
+            bad = await c.call_tool("log_meal", {"description": "x", "items": [
+                {"name": "x", "calories": -5, "protein_g": 0, "carbs_g": 0, "fat_g": 0}]})
+            assert bad.is_error
+
+    asyncio.run(run())
