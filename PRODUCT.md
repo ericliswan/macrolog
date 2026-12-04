@@ -28,6 +28,8 @@ Shown in its own Mac window (pywebview) and in a browser at http://127.0.0.1:876
 ## Brand Commitments
 Name "Macrolog". App icon at `macrolog/static/icon.svg`.
 
+Look: the category standard, done well. Quality bar is Apple Health / Fitness and MacroFactor / Cronometer. Light and dark themes follow the system. Avoid a generic fitness-app look, playfulness, and any loss of information. Today's budget leads, because the dashboard is glanced at many times a day.
+
 ## Evidence on Hand
 Demo data via `scripts/seed_demo.py` (synthetic). No testimonials, users or metrics; don't invent any.
 
